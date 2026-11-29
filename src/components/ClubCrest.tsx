@@ -1,11 +1,14 @@
 import React from 'react';
-import type { Club } from '@/lib/types';
+import type { Club, UserBadge } from '@/lib/types';
+import { getPlayerPortraitUrl } from '@/lib/visual-assets';
 
-const CLUB_NICKNAMES = new Set(['Grizzy', 'Elaizer', 'Tripik']);
-
-export function isClubMemberByNickname(nickname?: string | null): boolean {
+export function isClubMemberByNickname(
+  nickname?: string | null,
+  badge?: UserBadge | null
+): boolean {
+  if (badge === 'BROTHERS_CLUB') return true;
   if (!nickname) return false;
-  return nickname.startsWith('BRS_') || CLUB_NICKNAMES.has(nickname);
+  return nickname.startsWith('BRS_');
 }
 
 export function getSmartInitials(nickname?: string | null): string {
@@ -26,6 +29,8 @@ interface ClubCrestProps {
   showStars?: boolean;
   nickname?: string | null;
   seedBadge?: string | null;
+  badge?: UserBadge | null;
+  avatarUrl?: string | null;
 }
 
 export function ClubCrest({
@@ -35,37 +40,78 @@ export function ClubCrest({
   showStars = false,
   nickname = null,
   seedBadge = null,
+  badge = null,
+  avatarUrl = null,
 }: ClubCrestProps) {
   const dims =
     size === 'sm'
-      ? 'w-7 h-7 text-[0.58rem]'
+      ? 'w-8 h-8 text-[0.58rem]'
       : size === 'lg'
         ? 'w-12 h-12 text-xs'
         : size === 'xl'
           ? 'w-16 h-16 text-sm'
-          : 'w-9 h-9 text-[0.65rem]';
+          : 'w-10 h-10 text-[0.65rem]';
 
   if (!club) {
-    const label = seedBadge || (nickname ? getSmartInitials(nickname) : '1v1');
-    const isClub = isClubMemberByNickname(nickname);
-    const badgeTone = seedBadge
-      ? 'border-emerald-400/40 bg-gradient-to-br from-emerald-500/25 via-[#101522] to-[#0B0E17] text-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.15)]'
+    const isClub = isClubMemberByNickname(nickname, badge);
+    const isPatron = badge === 'PATRON_ZSU';
+    const portraitSrc = nickname
+      ? getPlayerPortraitUrl({
+          nickname,
+          avatarUrl,
+          badge: badge ?? (isClub ? 'BROTHERS_CLUB' : 'NONE'),
+        })
+      : null;
+
+    const ringTone = seedBadge
+      ? 'border-emerald-400/60 shadow-[0_0_14px_rgba(16,185,129,0.28)]'
       : isClub
-        ? 'border-amber-400/40 bg-gradient-to-br from-amber-500/25 via-[#141218] to-[#0B0E17] text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.14)]'
-        : nickname
-          ? 'border-sky-400/35 bg-gradient-to-br from-sky-500/20 via-[#101522] to-[#0B0E17] text-sky-200'
-          : 'border-white/15 bg-[#10121A]/85 text-slate-300';
+        ? 'border-amber-400/65 shadow-[0_0_14px_rgba(245,196,81,0.28)]'
+        : isPatron
+          ? 'border-cyan-400/60 shadow-[0_0_12px_rgba(34,211,238,0.22)]'
+          : 'border-white/20';
+
+    const tagLabel =
+      seedBadge || (isClub ? 'BRS' : isPatron ? 'ЗСУ' : nickname ? getSmartInitials(nickname) : '1v1');
 
     return (
       <span className="inline-flex items-center gap-2">
         <span
-          className={`${dims} inline-flex items-center justify-center rounded-xl border font-mono font-extrabold shrink-0 shadow-inner ${badgeTone}`}
-          title={nickname ? `${nickname} • Ultimate Team 1v1` : 'Ultimate Team / Власний склад'}
+          className={`${dims} relative inline-flex items-center justify-center rounded-xl border overflow-hidden shrink-0 bg-[#0B0F1A] ${ringTone}`}
+          title={
+            nickname
+              ? `${nickname} • Ultimate Team 1v1`
+              : 'Ultimate Team / Очікується суперник'
+          }
         >
-          {label}
+          {portraitSrc ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={portraitSrc}
+                alt={nickname || 'Гравець Бункера'}
+                loading="lazy"
+                className="w-full h-full object-cover object-center"
+              />
+              <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+              <span
+                className={`pointer-events-none absolute bottom-0.5 right-0.5 px-1 py-[1px] rounded text-[0.52rem] font-mono font-black leading-none ${
+                  seedBadge
+                    ? 'bg-emerald-400 text-black'
+                    : isClub
+                      ? 'bg-amber-400 text-black'
+                      : 'bg-black/75 text-white'
+                }`}
+              >
+                {tagLabel}
+              </span>
+            </>
+          ) : (
+            <span className="font-mono font-extrabold text-slate-400">TBA</span>
+          )}
         </span>
         {showName && (
-          <span className="text-xs text-slate-400">Власний склад</span>
+          <span className="text-xs text-slate-400">Ultimate Team 1v1</span>
         )}
       </span>
     );

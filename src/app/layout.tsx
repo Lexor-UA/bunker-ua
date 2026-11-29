@@ -1,14 +1,13 @@
 import type { Metadata } from 'next';
 import { Inter, Manrope } from 'next/font/google';
 import './globals.css';
+import { ensureBackgroundWorkersRunning } from '@/lib/background-workers';
 import { getCurrentUser } from '@/lib/session';
 import {
   getActiveMatchForUser,
   getPendingAndDisputedMatches,
 } from '@/lib/tournament-engine';
-import { Navbar } from '@/components/Navbar';
-import { Footer } from '@/components/Footer';
-import { AmbientBackground } from '@/components/AmbientBackground';
+import { LayoutChromeGuard } from '@/components/LayoutChromeGuard';
 
 const inter = Inter({
   subsets: ['cyrillic', 'latin'],
@@ -25,20 +24,23 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+  ),
   title:
-    'BUNKER FC 1v1 • UKRAINE — Благодійна платформа турнірів в EA SPORTS FC на підтримку ЗСУ',
+    'БУНКЕР 1v1 • Підземна 3D Кібер-Арена EA SPORTS FC на підтримку ЗСУ',
   description:
-    'Офіційна благодійна платформа BUNKER FC 1v1 Ukraine: турніри 1 на 1 в EA SPORTS FC за системою Ліги Чемпіонів (групи + плей-офф) на підтримку ЗСУ.',
+    'Інтерактивна 3D кібер-арена БУНКЕР для онлайн-турнірів 1 на 1 в EA SPORTS FC (Швейцарка ЛЧ, Плей-офф BO3, Gemini Auto-VAR та жива Банка ЗСУ Project Ukraine).',
   icons: {
     icon: '/images/bunker-fc-crest.png',
     shortcut: '/images/bunker-fc-crest.png',
     apple: '/images/bunker-fc-crest.png',
   },
   openGraph: {
-    title: 'BUNKER FC 1v1 • UKRAINE — Благодійна платформа',
+    title: 'БУНКЕР 1v1 • Підземна 3D Кібер-Арена України',
     description:
-      'Турніри 1 на 1 в EA SPORTS FC за системою Ліги Чемпіонів на підтримку ЗСУ (Project Ukraine).',
-    images: ['/images/bunker-fc-logo.jpg'],
+      'Онлайн-турніри 1 на 1 в EA SPORTS FC у форматі 3D Бункера: персональні ігрові капсули, AI Auto-VAR та жива банка ЗСУ (Project Ukraine).',
+    images: ['/media/bunker-hero-duel.jpg'],
   },
 };
 
@@ -49,6 +51,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  ensureBackgroundWorkersRunning();
   const currentUser = await getCurrentUser();
   const disputed = getPendingAndDisputedMatches();
   const activeMatch = currentUser
@@ -63,16 +66,15 @@ export default async function RootLayout({
     >
       <body
         suppressHydrationWarning
-        className="relative font-sans antialiased flex flex-col min-h-screen selection:bg-sky-300/30 selection:text-white"
+        className="relative font-sans antialiased flex flex-col min-h-screen selection:bg-amber-300/30 selection:text-white"
       >
-        <AmbientBackground />
-        <Navbar
+        <LayoutChromeGuard
           currentUser={currentUser}
           disputedCount={disputed.length}
           activeMatch={activeMatch}
-        />
-        <main className="flex-1 w-full">{children}</main>
-        <Footer />
+        >
+          {children}
+        </LayoutChromeGuard>
       </body>
     </html>
   );

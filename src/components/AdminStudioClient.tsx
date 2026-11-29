@@ -27,7 +27,9 @@ import type {
   EaComplianceSummary,
   GameMode,
   Match,
+  SeriesFormat,
   Tournament,
+  TournamentFormat,
   User,
 } from '@/lib/types';
 import { EA_MAX_ENTRY_FEE_UAH } from '@/lib/constants';
@@ -83,7 +85,10 @@ export function AdminStudioClient({
   tournaments,
 }: AdminStudioClientProps) {
   const router = useRouter();
-  const isAdmin = currentUser?.role === 'ADMIN';
+  const isAdmin =
+    currentUser?.role === 'ADMIN' ||
+    currentUser?.role === 'OWNER' ||
+    currentUser?.role === 'REFEREE';
 
   const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,12 +110,15 @@ export function AdminStudioClient({
     'Система Ліги Чемпіонів (4 групи + Плей-офф) • Приз: пам’ятна нагорода від воїнів ЗСУ'
   );
   const [cupType, setCupType] = useState<CupType>('MONTHLY');
-  const [gameMode, setGameMode] = useState<GameMode>('KICKOFF_CLUB_DRAFT');
+  const [format, setFormat] = useState<TournamentFormat>('UCL_SWISS');
+  const [playoffSeriesFormat, setPlayoffSeriesFormat] =
+    useState<SeriesFormat>('BO3');
+  const [gameMode, setGameMode] = useState<GameMode>('ULTIMATE_TEAM');
   const [clubPool, setClubPool] = useState<ClubPoolType>('BALANCED_45');
   const [equal95Ovr, setEqual95Ovr] = useState(true);
   const [prizePoolUah, setPrizePoolUah] = useState(0);
   const [entryFeeUah, setEntryFeeUah] = useState(10);
-  const [maxPlayers, setMaxPlayers] = useState<8 | 16 | 32>(16);
+  const [maxPlayers, setMaxPlayers] = useState<number>(128);
   const [monthLabel, setMonthLabel] = useState('Грудень 2026');
   const [startDate, setStartDate] = useState('2026-12-05');
   const [rulesNote, setRulesNote] = useState(
@@ -196,7 +204,11 @@ export function AdminStudioClient({
         setAdminLoginErr(data.error || 'Невірний логін або пароль судді.');
         return;
       }
-      if (data.user?.role !== 'ADMIN') {
+      if (
+        data.user?.role !== 'ADMIN' &&
+        data.user?.role !== 'OWNER' &&
+        data.user?.role !== 'REFEREE'
+      ) {
         setAdminLoginErr(
           'Цей акаунт належить гравцю. Увійдіть за обліковим записом Головного Судді.'
         );
@@ -263,12 +275,15 @@ export function AdminStudioClient({
           title,
           subtitle,
           cupType,
+          format,
+          playoffSeriesFormat,
+          finalSeriesFormat: playoffSeriesFormat,
           gameMode,
           clubPool: gameMode === 'KICKOFF_CLUB_DRAFT' ? clubPool : 'NONE',
           equal95Ovr: gameMode === 'KICKOFF_CLUB_DRAFT' ? equal95Ovr : false,
           prizePoolUah: Number(prizePoolUah),
           entryFeeUah: Number(entryFeeUah),
-          maxPlayers,
+          maxPlayers: Number(maxPlayers),
           monthLabel,
           startDate,
           rulesNote,
@@ -353,24 +368,10 @@ export function AdminStudioClient({
             </button>
           </form>
 
-          <div className="p-4 rounded-2xl bg-[#10121A]/80 border border-white/10 space-y-2 text-xs text-slate-300">
-            <div className="font-bold text-white flex items-center justify-between">
-              <span>Стандартний доступ власника платформи:</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminLoginId('admin@cyberliga.ua');
-                  setAdminLoginPass('admin123');
-                }}
-                className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white hover:text-[#09090B] text-[0.68rem] font-extrabold text-gold transition-colors"
-              >
-                Підставити дані
-              </button>
-            </div>
-            <div className="font-mono text-[0.72rem] text-slate-400">
-              Логін: <strong className="text-slate-200">admin@cyberliga.ua</strong> • Пароль:{' '}
-              <strong className="text-slate-200">admin123</strong>
-            </div>
+          <div className="p-4 rounded-2xl bg-[#10121A]/80 border border-white/10 text-xs text-slate-400 leading-relaxed">
+            Доступ захищено змінною середовища <code className="text-amber-300">ADMIN_EMAIL</code> /{' '}
+            <code className="text-amber-300">ADMIN_INITIAL_PASSWORD</code> або авторизацією через{' '}
+            <code className="text-emerald-300">ADMIN_TELEGRAM_IDS</code>.
           </div>
         </div>
       </div>
@@ -957,27 +958,77 @@ export function AdminStudioClient({
 
               <div>
                 <label className="block text-xs font-bold text-slate-200 mb-1.5">
-                  Кількість учасників (групи → плей-офф)
+                  Кількість капсул / учасників (4–128)
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-[#10121A]/75 border border-white/[0.12] flex-1">
+                    {[16, 32, 64, 128].map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setMaxPlayers(sz)}
+                        className={`py-2 px-2 rounded-full text-xs font-extrabold transition-all tabular-nums ${
+                          maxPlayers === sz
+                            ? 'bg-white text-[#09090B]'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    aria-label="Довільна кількість гравців"
+                    type="number"
+                    min={4}
+                    max={128}
+                    value={maxPlayers}
+                    onChange={(e) =>
+                      setMaxPlayers(
+                        Math.min(128, Math.max(4, Number(e.target.value) || 4))
+                      )
+                    }
+                    className="w-20 px-3 py-2 rounded-2xl bg-[#10121A] border border-white/15 font-mono text-xs font-bold text-center text-amber-300"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Format & Series Format Switchers */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-200 mb-1.5">
+                  Турнірна система БУНКЕР 2.0
+                </label>
+                <select
+                  aria-label="Турнірна система"
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value as TournamentFormat)}
+                  className="w-full px-4 py-3 rounded-2xl bg-[#10121A] border border-white/15 text-xs font-extrabold text-white focus:outline-none"
+                >
+                  <option value="UCL_SWISS">Ліга Чемпіонів Swiss (Швейцарка + ПО)</option>
+                  <option value="GROUPS_2LEGS">Групи у 2 кола (Дім / Виїзд + ПО)</option>
+                  <option value="GROUPS_1LEG">Групи в 1 коло + Плей-офф</option>
+                  <option value="SINGLE_ELIM">Одразу Олімпійський Плей-офф</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-200 mb-1.5">
+                  Формат серій Плей-офф
                 </label>
                 <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#10121A]/75 border border-white/[0.12]">
-                  {(
-                    [
-                      { size: 8, label: '8 (A–B)' },
-                      { size: 16, label: '16 (A–D)' },
-                      { size: 32, label: '32 (A–H)' },
-                    ] as const
-                  ).map((opt) => (
+                  {(['BO1', 'BO3', 'BO5'] as SeriesFormat[]).map((sf) => (
                     <button
-                      key={opt.size}
+                      key={sf}
                       type="button"
-                      onClick={() => setMaxPlayers(opt.size)}
-                      className={`py-2 px-2 rounded-full text-xs font-extrabold transition-all tabular-nums ${
-                        maxPlayers === opt.size
-                          ? 'bg-white text-[#09090B]'
+                      onClick={() => setPlayoffSeriesFormat(sf)}
+                      className={`py-2 rounded-full font-mono text-xs font-extrabold transition-all ${
+                        playoffSeriesFormat === sf
+                          ? 'bg-amber-400 text-[#09090B]'
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      {opt.label}
+                      {sf}
                     </button>
                   ))}
                 </div>

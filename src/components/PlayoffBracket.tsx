@@ -7,6 +7,7 @@ import {
   Crown,
   Radio,
   ShieldAlert,
+  Sparkles,
   Swords,
   Trophy,
 } from 'lucide-react';
@@ -17,38 +18,32 @@ interface PlayoffBracketProps {
   matches: Match[];
   onSelectMatch: (match: Match) => void;
   prizeCurrencyLabel?: string;
+  pickemMode?: boolean;
+  userPicks?: Record<string, string>;
+  onPickWinner?: (matchId: string, winnerUserId: string) => void;
 }
-
-const PLAYER_GROUP_SEEDS: Record<string, string> = {
-  BRS_Nederfox: 'A1',
-  BRS_Vestern: 'B1',
-  BRS_Hasfer23: 'C1',
-  BRS_Lunnek1: 'D1',
-  BRS_YoungChamp18: 'E1',
-  Grizzy: 'A2',
-  Elaizer: 'C2',
-  BRS_PELTIK88: 'E2',
-};
 
 function BracketMatchCard({
   match,
   onSelect,
   isFinal = false,
   isThird = false,
+  pickemMode = false,
+  pickedWinnerId = null,
+  onPickWinner,
 }: {
   match: Match;
   onSelect: (m: Match) => void;
   isFinal?: boolean;
   isThird?: boolean;
+  pickemMode?: boolean;
+  pickedWinnerId?: string | null;
+  onPickWinner?: (matchId: string, winnerUserId: string) => void;
 }) {
   const p1Won = Boolean(match.winnerId && match.winnerId === match.player1Id);
   const p2Won = Boolean(match.winnerId && match.winnerId === match.player2Id);
-  const p1Seed = match.player1
-    ? (PLAYER_GROUP_SEEDS[match.player1.nickname] ?? null)
-    : null;
-  const p2Seed = match.player2
-    ? (PLAYER_GROUP_SEEDS[match.player2.nickname] ?? null)
-    : null;
+  const p1Seed = match.player1?.playoffSeedLabel ?? null;
+  const p2Seed = match.player2?.playoffSeedLabel ?? null;
 
   const isBothAssigned = Boolean(match.player1 && match.player2);
   const isLivePlayable = match.status === 'SCHEDULED' && isBothAssigned;
@@ -59,11 +54,12 @@ function BracketMatchCard({
       ? 'Суперник із 1/2'
       : 'Очікується';
 
+  const canPick =
+    pickemMode && match.status !== 'COMPLETED' && Boolean(onPickWinner);
+
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(match)}
-      className={`w-full text-left rounded-[20px] transition-all duration-200 group overflow-hidden relative cursor-pointer ${
+    <div
+      className={`w-full text-left rounded-[20px] transition-all duration-200 group overflow-hidden relative ${
         isFinal
           ? 'bg-gradient-to-br from-[#141D3B] via-[#0B1228] to-[#1F170D] border border-amber-400/45 hover:border-amber-300 shadow-[0_14px_34px_rgba(0,0,0,0.55)]'
           : isLivePlayable
@@ -71,9 +67,11 @@ function BracketMatchCard({
             : 'bg-[#050B1C]/90 border border-white/[0.09] hover:border-white/25'
       }`}
     >
-      {/* Compact Match Header */}
-      <div
-        className={`flex items-center justify-between px-3.5 py-2 border-b text-[0.65rem] ${
+      {/* Match Header */}
+      <button
+        type="button"
+        onClick={() => onSelect(match)}
+        className={`w-full flex items-center justify-between px-3.5 py-2 border-b text-[0.65rem] cursor-pointer ${
           isFinal
             ? 'bg-amber-400/10 border-amber-400/25'
             : isLivePlayable
@@ -92,6 +90,11 @@ function BracketMatchCard({
           ) : (
             <span>Матч #{match.matchOrder}</span>
           )}
+          {match.seriesFormat !== 'BO1' && (
+            <span className="px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[0.58rem] text-amber-200">
+              {match.seriesFormat}
+            </span>
+          )}
         </span>
 
         {match.status === 'COMPLETED' && (
@@ -102,7 +105,7 @@ function BracketMatchCard({
         )}
         {match.status === 'DISPUTED' && (
           <span className="text-rose-300 inline-flex items-center gap-1 font-bold text-[0.62rem]">
-            <ShieldAlert className="w-3 h-3" /> Спір
+            <ShieldAlert className="w-3 h-3" /> Спір VAR
           </span>
         )}
         {match.status === 'PENDING_CONFIRM' && (
@@ -119,12 +122,24 @@ function BracketMatchCard({
           ) : (
             <span className="text-slate-400 text-[0.62rem]">Очікується</span>
           ))}
-      </div>
+      </button>
 
       {/* Player 1 Row */}
-      <div
-        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.05] ${
-          p1Won ? 'bg-white/[0.04]' : ''
+      <button
+        type="button"
+        onClick={() => {
+          if (canPick && match.player1Id && onPickWinner) {
+            onPickWinner(match.id, match.player1Id);
+          } else {
+            onSelect(match);
+          }
+        }}
+        className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.05] text-left cursor-pointer transition-colors ${
+          pickedWinnerId && pickedWinnerId === match.player1Id
+            ? 'bg-amber-400/15'
+            : p1Won
+              ? 'bg-white/[0.04]'
+              : 'hover:bg-white/[0.03]'
         }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -132,10 +147,11 @@ function BracketMatchCard({
             club={match.player1?.club}
             nickname={match.player1?.nickname}
             seedBadge={p1Seed}
+            badge={match.player1?.badge}
             size="sm"
           />
           <span
-            className={`text-xs font-bold truncate ${
+            className={`text-xs font-bold truncate flex items-center gap-1.5 ${
               p1Won
                 ? 'text-white'
                 : match.player1
@@ -143,11 +159,22 @@ function BracketMatchCard({
                   : 'text-slate-500'
             }`}
           >
-            {match.player1 ? match.player1.nickname : tbaTitle}
+            <span>{match.player1 ? match.player1.nickname : tbaTitle}</span>
+            {match.player1?.isReadyNow && match.status !== 'COMPLETED' && (
+              <span
+                className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0"
+                title="Гравець зараз біля консолі!"
+              />
+            )}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
+          {pickedWinnerId && pickedWinnerId === match.player1Id && (
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-400/50 text-[0.58rem] font-extrabold text-amber-200 inline-flex items-center gap-0.5">
+              <Sparkles className="w-2.5 h-2.5" /> Pick
+            </span>
+          )}
           {match.penalties1 !== null && (
             <span className="text-[0.65rem] text-gold font-bold">
               ({match.penalties1})
@@ -163,12 +190,24 @@ function BracketMatchCard({
             {match.score1 !== null ? match.score1 : '—'}
           </span>
         </div>
-      </div>
+      </button>
 
       {/* Player 2 Row */}
-      <div
-        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 ${
-          p2Won ? 'bg-white/[0.04]' : ''
+      <button
+        type="button"
+        onClick={() => {
+          if (canPick && match.player2Id && onPickWinner) {
+            onPickWinner(match.id, match.player2Id);
+          } else {
+            onSelect(match);
+          }
+        }}
+        className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left cursor-pointer transition-colors ${
+          pickedWinnerId && pickedWinnerId === match.player2Id
+            ? 'bg-amber-400/15'
+            : p2Won
+              ? 'bg-white/[0.04]'
+              : 'hover:bg-white/[0.03]'
         }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -176,10 +215,11 @@ function BracketMatchCard({
             club={match.player2?.club}
             nickname={match.player2?.nickname}
             seedBadge={p2Seed}
+            badge={match.player2?.badge}
             size="sm"
           />
           <span
-            className={`text-xs font-bold truncate ${
+            className={`text-xs font-bold truncate flex items-center gap-1.5 ${
               p2Won
                 ? 'text-white'
                 : match.player2
@@ -187,11 +227,22 @@ function BracketMatchCard({
                   : 'text-slate-500'
             }`}
           >
-            {match.player2 ? match.player2.nickname : tbaTitle}
+            <span>{match.player2 ? match.player2.nickname : tbaTitle}</span>
+            {match.player2?.isReadyNow && match.status !== 'COMPLETED' && (
+              <span
+                className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0"
+                title="Гравець зараз біля консолі!"
+              />
+            )}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
+          {pickedWinnerId && pickedWinnerId === match.player2Id && (
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-400/50 text-[0.58rem] font-extrabold text-amber-200 inline-flex items-center gap-0.5">
+              <Sparkles className="w-2.5 h-2.5" /> Pick
+            </span>
+          )}
           {match.penalties2 !== null && (
             <span className="text-[0.65rem] text-gold font-bold">
               ({match.penalties2})
@@ -207,14 +258,17 @@ function BracketMatchCard({
             {match.score2 !== null ? match.score2 : '—'}
           </span>
         </div>
-      </div>
-    </button>
+      </button>
+    </div>
   );
 }
 
 export function PlayoffBracket({
   matches,
   onSelectMatch,
+  pickemMode = false,
+  userPicks = {},
+  onPickWinner,
 }: PlayoffBracketProps) {
   const playoffMatches = matches.filter((m) => m.stage === 'PLAYOFF');
 
@@ -225,12 +279,15 @@ export function PlayoffBracket({
           <Swords className="w-6 h-6 text-gold" />
         </div>
         <h3 className="font-display text-lg font-bold text-white">
-          Сітка Плей-офф формується після групового етапу
+          Сітка Плей-офф формується після основного етапу
         </h3>
       </div>
     );
   }
 
+  const r16 = playoffMatches
+    .filter((m) => m.playoffRound === 'R16')
+    .sort((a, b) => a.matchOrder - b.matchOrder);
   const qf = playoffMatches
     .filter((m) => m.playoffRound === 'QF')
     .sort((a, b) => a.matchOrder - b.matchOrder);
@@ -240,39 +297,89 @@ export function PlayoffBracket({
   const finalMatch = playoffMatches.find((m) => m.playoffRound === 'FINAL');
   const thirdMatch = playoffMatches.find((m) => m.playoffRound === 'THIRD');
 
+  const colsCount =
+    (r16.length > 0 ? 1 : 0) +
+    (qf.length > 0 ? 1 : 0) +
+    (sf.length > 0 ? 1 : 0) +
+    1;
+
+  const gridClass =
+    colsCount === 4
+      ? 'grid-cols-1 lg:grid-cols-4'
+      : colsCount === 3
+        ? 'grid-cols-1 lg:grid-cols-3'
+        : colsCount === 2
+          ? 'grid-cols-1 lg:grid-cols-2'
+          : 'grid-cols-1 max-w-xl mx-auto';
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-      {/* Column 1: Quarterfinals */}
-      <div className="flex flex-col justify-between gap-4">
-        <div className="px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-center">
-          <span className="font-display text-xs font-extrabold uppercase tracking-wider text-slate-200">
-            1/4 Фіналу
-          </span>
+    <div className={`grid ${gridClass} gap-6 items-stretch`}>
+      {r16.length > 0 && (
+        <div className="flex flex-col justify-between gap-4">
+          <div className="px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-center">
+            <span className="font-display text-xs font-extrabold uppercase tracking-wider text-slate-200">
+              1/8 Фіналу
+            </span>
+          </div>
+          <div className="flex-1 flex flex-col justify-around gap-3">
+            {r16.map((m) => (
+              <BracketMatchCard
+                key={m.id}
+                match={m}
+                onSelect={onSelectMatch}
+                pickemMode={pickemMode}
+                pickedWinnerId={userPicks[m.id] ?? null}
+                onPickWinner={onPickWinner}
+              />
+            ))}
+          </div>
         </div>
+      )}
 
-        <div className="flex-1 flex flex-col justify-around gap-3.5">
-          {qf.map((m) => (
-            <BracketMatchCard key={m.id} match={m} onSelect={onSelectMatch} />
-          ))}
+      {qf.length > 0 && (
+        <div className="flex flex-col justify-between gap-4">
+          <div className="px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-center">
+            <span className="font-display text-xs font-extrabold uppercase tracking-wider text-slate-200">
+              1/4 Фіналу
+            </span>
+          </div>
+          <div className="flex-1 flex flex-col justify-around gap-3.5">
+            {qf.map((m) => (
+              <BracketMatchCard
+                key={m.id}
+                match={m}
+                onSelect={onSelectMatch}
+                pickemMode={pickemMode}
+                pickedWinnerId={userPicks[m.id] ?? null}
+                onPickWinner={onPickWinner}
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Column 2: Semifinals */}
-      <div className="flex flex-col justify-between gap-4">
-        <div className="px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-center">
-          <span className="font-display text-xs font-extrabold uppercase tracking-wider text-sky-200">
-            1/2 Фіналу • Півфінали
-          </span>
+      {sf.length > 0 && (
+        <div className="flex flex-col justify-between gap-4">
+          <div className="px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-center">
+            <span className="font-display text-xs font-extrabold uppercase tracking-wider text-sky-200">
+              1/2 Фіналу • Півфінали
+            </span>
+          </div>
+          <div className="flex-1 flex flex-col justify-around gap-6 py-2">
+            {sf.map((m) => (
+              <BracketMatchCard
+                key={m.id}
+                match={m}
+                onSelect={onSelectMatch}
+                pickemMode={pickemMode}
+                pickedWinnerId={userPicks[m.id] ?? null}
+                onPickWinner={onPickWinner}
+              />
+            ))}
+          </div>
         </div>
+      )}
 
-        <div className="flex-1 flex flex-col justify-around gap-6 py-2">
-          {sf.map((m) => (
-            <BracketMatchCard key={m.id} match={m} onSelect={onSelectMatch} />
-          ))}
-        </div>
-      </div>
-
-      {/* Column 3: Grand Final & 3rd Place Match */}
       <div className="flex flex-col justify-between gap-4">
         <div className="px-4 py-2.5 rounded-xl bg-amber-400/10 border border-amber-400/30 text-center">
           <span className="font-display text-xs font-extrabold uppercase tracking-wider text-gold inline-flex items-center justify-center gap-1.5">
@@ -287,6 +394,9 @@ export function PlayoffBracket({
               match={finalMatch}
               onSelect={onSelectMatch}
               isFinal
+              pickemMode={pickemMode}
+              pickedWinnerId={userPicks[finalMatch.id] ?? null}
+              onPickWinner={onPickWinner}
             />
           )}
           {thirdMatch && (
@@ -294,6 +404,9 @@ export function PlayoffBracket({
               match={thirdMatch}
               onSelect={onSelectMatch}
               isThird
+              pickemMode={pickemMode}
+              pickedWinnerId={userPicks[thirdMatch.id] ?? null}
+              onPickWinner={onPickWinner}
             />
           )}
         </div>

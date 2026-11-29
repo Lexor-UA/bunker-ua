@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { seedDatabase } from './seed';
+import { getDataRootDir } from './media-storage';
+import { seedDatabaseV2 } from './seed';
 
 export interface SqliteStatement {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,27 +29,43 @@ type NodeWithBuiltin = typeof process & {
 
 declare global {
   // eslint-disable-next-line no-var
-  var __cyberligaDb: SqliteDatabase | undefined;
-  // eslint-disable-next-line no-var
-  var __cyberligaSchemaV3: boolean | undefined;
+  var __bunkerDbV2: SqliteDatabase | undefined;
 }
 
-function initSchema(db: SqliteDatabase) {
+function initSchemaV2(db: SqliteDatabase) {
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       nickname TEXT NOT NULL UNIQUE,
-      full_name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      city TEXT NOT NULL,
+      full_name TEXT NOT NULL DEFAULT '',
+      email TEXT UNIQUE,
+      password_hash TEXT,
+      telegram_id INTEGER UNIQUE,
+      telegram_username TEXT NOT NULL DEFAULT '',
+      telegram_chat_id TEXT,
+      city TEXT NOT NULL DEFAULT 'Київ',
       platform TEXT NOT NULL DEFAULT 'PS5',
-      ea_id TEXT NOT NULL,
-      telegram TEXT NOT NULL,
+      ea_id TEXT NOT NULL DEFAULT '',
+      telegram TEXT NOT NULL DEFAULT '',
       role TEXT NOT NULL DEFAULT 'PLAYER',
+      badge TEXT NOT NULL DEFAULT 'NONE',
+      elo_rating INTEGER NOT NULL DEFAULT 1200,
       season_points INTEGER NOT NULL DEFAULT 0,
       wins INTEGER NOT NULL DEFAULT 0,
       draws INTEGER NOT NULL DEFAULT 0,
@@ -58,9 +74,16 @@ function initSchema(db: SqliteDatabase) {
       goals_against INTEGER NOT NULL DEFAULT 0,
       tournaments_won INTEGER NOT NULL DEFAULT 0,
       qualified_annual INTEGER NOT NULL DEFAULT 0,
+      telemetry_games INTEGER NOT NULL DEFAULT 0,
+      avg_xg REAL NOT NULL DEFAULT 0,
+      avg_possession REAL NOT NULL DEFAULT 50,
+      avg_pass_acc REAL NOT NULL DEFAULT 84,
+      total_donated_kopiyky INTEGER NOT NULL DEFAULT 0,
+      onboarding_done INTEGER NOT NULL DEFAULT 1,
       avatar_color TEXT NOT NULL DEFAULT '#00F59B',
       avatar_url TEXT NOT NULL DEFAULT '',
       payout_card TEXT NOT NULL DEFAULT '',
+      last_seen_at TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -69,13 +92,20 @@ function initSchema(db: SqliteDatabase) {
       slug TEXT NOT NULL UNIQUE,
       title TEXT NOT NULL,
       subtitle TEXT NOT NULL,
-      cup_type TEXT NOT NULL,
-      game_mode TEXT NOT NULL,
-      club_pool TEXT NOT NULL DEFAULT 'ALL_TOP',
+      cup_type TEXT NOT NULL DEFAULT 'MONTHLY',
+      format TEXT NOT NULL DEFAULT 'UCL_SWISS',
+      game_mode TEXT NOT NULL DEFAULT 'ULTIMATE_TEAM',
+      club_pool TEXT NOT NULL DEFAULT 'NONE',
       equal_95_ovr INTEGER NOT NULL DEFAULT 0,
-      prize_pool_uah INTEGER NOT NULL,
-      entry_fee_uah INTEGER NOT NULL DEFAULT 0,
-      max_players INTEGER NOT NULL DEFAULT 16,
+      prize_pool_uah INTEGER NOT NULL DEFAULT 0,
+      entry_fee_uah INTEGER NOT NULL DEFAULT 10,
+      max_players INTEGER NOT NULL DEFAULT 24,
+      swiss_rounds INTEGER NOT NULL DEFAULT 5,
+      qualifiers_count INTEGER NOT NULL DEFAULT 8,
+      playoff_series_format TEXT NOT NULL DEFAULT 'BO3',
+      final_series_format TEXT NOT NULL DEFAULT 'BO3',
+      auto_confirm_minutes INTEGER NOT NULL DEFAULT 30,
+      pickem_locked INTEGER NOT NULL DEFAULT 0,
       group_size INTEGER NOT NULL DEFAULT 4,
       status TEXT NOT NULL DEFAULT 'REGISTRATION',
       season_year INTEGER NOT NULL DEFAULT 2026,
@@ -83,45 +113,50 @@ function initSchema(db: SqliteDatabase) {
       start_date TEXT NOT NULL,
       rules_note TEXT NOT NULL,
       prize_breakdown_json TEXT NOT NULL,
-      champion_user_id TEXT,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (champion_user_id) REFERENCES users(id)
+      champion_user_id TEXT REFERENCES users(id),
+      created_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS participants (
       id TEXT PRIMARY KEY,
-      tournament_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
+      tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      slot_number INTEGER NOT NULL DEFAULT 1,
       seed_pot INTEGER,
       assigned_club_id TEXT,
       group_name TEXT,
+      playoff_seed_label TEXT,
       payment_status TEXT NOT NULL DEFAULT 'FREE',
       registered_at TEXT NOT NULL,
-      UNIQUE(tournament_id, user_id),
-      FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      UNIQUE(tournament_id, user_id)
     );
 
     CREATE TABLE IF NOT EXISTS matches (
       id TEXT PRIMARY KEY,
-      tournament_id TEXT NOT NULL,
+      tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
       stage TEXT NOT NULL,
       group_name TEXT,
       round_number INTEGER NOT NULL DEFAULT 1,
       playoff_round TEXT,
       match_order INTEGER NOT NULL DEFAULT 1,
-      player1_id TEXT,
-      player2_id TEXT,
+      series_format TEXT NOT NULL DEFAULT 'BO1',
+      player1_id TEXT REFERENCES users(id),
+      player2_id TEXT REFERENCES users(id),
       score1 INTEGER,
       score2 INTEGER,
       penalties1 INTEGER,
       penalties2 INTEGER,
-      winner_id TEXT,
+      winner_id TEXT REFERENCES users(id),
       status TEXT NOT NULL DEFAULT 'SCHEDULED',
-      submitted_by_id TEXT,
+      submitted_by_id TEXT REFERENCES users(id),
+      auto_confirm_at TEXT,
       proof_image_url TEXT,
+      ai_verification_status TEXT NOT NULL DEFAULT 'NONE',
+      ai_confidence REAL,
+      ai_summary_json TEXT,
       dispute_reason TEXT,
       dispute_image_url TEXT,
+      ai_arbiter_verdict_json TEXT,
       admin_note TEXT,
       p1_checked_in_at TEXT,
       p2_checked_in_at TEXT,
@@ -129,153 +164,128 @@ function initSchema(db: SqliteDatabase) {
       next_match_slot INTEGER,
       loser_next_match_id TEXT,
       loser_next_match_slot INTEGER,
+      stream_url TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS match_games (
+      id TEXT PRIMARY KEY,
+      match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+      game_number INTEGER NOT NULL DEFAULT 1,
+      p1_goals INTEGER NOT NULL,
+      p2_goals INTEGER NOT NULL,
+      p1_penalties INTEGER,
+      p2_penalties INTEGER,
+      winner_id TEXT REFERENCES users(id),
+      submitted_by_id TEXT REFERENCES users(id),
+      proof_image_path TEXT,
+      proof_image_sha256 TEXT UNIQUE,
+      p1_xg REAL,
+      p2_xg REAL,
+      p1_shots INTEGER,
+      p2_shots INTEGER,
+      p1_possession INTEGER,
+      p2_possession INTEGER,
+      p1_pass_acc INTEGER,
+      p2_pass_acc INTEGER,
+      p1_red_cards INTEGER NOT NULL DEFAULT 0,
+      p2_red_cards INTEGER NOT NULL DEFAULT 0,
+      ai_confidence REAL,
+      raw_ai_json TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE(match_id, game_number)
+    );
+
+    CREATE TABLE IF NOT EXISTS ready_queue (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      last_ping_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS jar_state (
+      send_id TEXT PRIMARY KEY,
+      mono_jar_account_id TEXT,
+      title TEXT NOT NULL,
+      balance_kopiyky INTEGER NOT NULL DEFAULT 214500,
+      goal_kopiyky INTEGER NOT NULL DEFAULT 1000000,
+      donors_count INTEGER NOT NULL DEFAULT 18,
+      sync_mode TEXT NOT NULL DEFAULT 'FALLBACK',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS jar_donations (
+      id TEXT PRIMARY KEY,
+      send_id TEXT NOT NULL REFERENCES jar_state(send_id),
+      tournament_id TEXT REFERENCES tournaments(id) ON DELETE SET NULL,
+      matched_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      amount_kopiyky INTEGER NOT NULL,
+      comment_text TEXT NOT NULL DEFAULT '',
+      donated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pickem_brackets (
+      id TEXT PRIMARY KEY,
+      tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      picks_json TEXT NOT NULL,
+      points_earned INTEGER NOT NULL DEFAULT 0,
+      correct_picks INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL,
-      FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+      UNIQUE(tournament_id, user_id)
     );
 
-    CREATE INDEX IF NOT EXISTS idx_participants_tournament ON participants(tournament_id);
-    CREATE INDEX IF NOT EXISTS idx_matches_tournament ON matches(tournament_id);
-    CREATE INDEX IF NOT EXISTS idx_matches_status ON matches(status);
+    CREATE INDEX IF NOT EXISTS idx_v2_participants_trn ON participants(tournament_id);
+    CREATE INDEX IF NOT EXISTS idx_v2_matches_trn ON matches(tournament_id);
+    CREATE INDEX IF NOT EXISTS idx_v2_matches_status ON matches(status);
+    CREATE INDEX IF NOT EXISTS idx_v2_games_match ON match_games(match_id);
+    CREATE INDEX IF NOT EXISTS idx_v2_ready_exp ON ready_queue(expires_at);
   `);
 
-  // Safe schema migrations for existing SQLite database files
-  const userCols = new Set(
-    db
-      .prepare('PRAGMA table_info(users)')
-      .all()
-      .map((c) => String(c.name))
-  );
-  if (!userCols.has('payout_card')) {
-    db.exec("ALTER TABLE users ADD COLUMN payout_card TEXT NOT NULL DEFAULT ''");
-  }
-  if (!userCols.has('avatar_url')) {
-    db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
-  }
-
-  const matchCols = new Set(
-    db
-      .prepare('PRAGMA table_info(matches)')
-      .all()
-      .map((c) => String(c.name))
-  );
-  if (!matchCols.has('p1_checked_in_at')) {
-    db.exec('ALTER TABLE matches ADD COLUMN p1_checked_in_at TEXT');
-  }
-  if (!matchCols.has('p2_checked_in_at')) {
-    db.exec('ALTER TABLE matches ADD COLUMN p2_checked_in_at TEXT');
-  }
-}
-
-function ensureRealTournamentV1(db: SqliteDatabase) {
-  const realCheck = db
-    .prepare("SELECT id FROM users WHERE id = 'usr_p1' AND nickname = 'BRS_Nederfox'")
+  // Strictly run initial seed ONCE using versioned schema_migrations (zero data-wipe bugs!)
+  const seedApplied = db
+    .prepare("SELECT version FROM schema_migrations WHERE version = 'v2_initial_seed'")
     .get();
-  if (realCheck) {
+
+  if (!seedApplied) {
+    seedDatabaseV2(db);
     db.prepare(
-      "UPDATE tournaments SET prize_pool_uah = 0 WHERE id = 'trn_oct_2026' AND prize_pool_uah != 0"
-    ).run();
-    return;
+      "INSERT INTO schema_migrations (version, applied_at) VALUES ('v2_initial_seed', ?)"
+    ).run(new Date().toISOString());
   }
 
-  const customUsers = db
-    .prepare(
-      "SELECT * FROM users WHERE id != 'usr_admin' AND id NOT LIKE 'usr_p%' AND email NOT LIKE '%@cyberliga.ua' AND email NOT LIKE '%@bunker.ua'"
-    )
-    .all();
-
-  db.exec('DELETE FROM matches');
-  db.exec('DELETE FROM participants');
-  db.exec('DELETE FROM tournaments');
-  db.exec('DELETE FROM users');
-  seedDatabase(db);
-
-  const reinsertUser = db.prepare(`
-    INSERT OR IGNORE INTO users (
-      id, nickname, full_name, email, password_hash, city, platform, ea_id, telegram,
-      role, season_points, wins, draws, losses, goals_for, goals_against,
-      tournaments_won, qualified_annual, avatar_color, avatar_url, payout_card, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const u of customUsers) {
-    reinsertUser.run(
-      u.id,
-      u.nickname,
-      u.full_name,
-      u.email,
-      u.password_hash,
-      u.city,
-      u.platform,
-      u.ea_id,
-      u.telegram,
-      u.role,
-      u.season_points,
-      u.wins,
-      u.draws,
-      u.losses,
-      u.goals_for,
-      u.goals_against,
-      u.tournaments_won,
-      u.qualified_annual,
-      u.avatar_color,
-      u.avatar_url || '',
-      u.payout_card || '',
-      u.created_at
-    );
+  const cap128Applied = db
+    .prepare("SELECT version FROM schema_migrations WHERE version = 'v2_128_pods_capacity'")
+    .get();
+  if (!cap128Applied) {
+    db.prepare(
+      "UPDATE tournaments SET max_players = 128, swiss_rounds = 7, qualifiers_count = 16 WHERE id = 'trn_nov_2026' AND status = 'REGISTRATION' AND max_players < 128"
+    ).run();
+    db.prepare(
+      "INSERT INTO schema_migrations (version, applied_at) VALUES ('v2_128_pods_capacity', ?)"
+    ).run(new Date().toISOString());
   }
 }
 
 export function getDb(): SqliteDatabase {
-  if (global.__cyberligaDb) {
-    if (!global.__cyberligaSchemaV3) {
-      initSchema(global.__cyberligaDb);
-      global.__cyberligaSchemaV3 = true;
-    }
-    ensureRealTournamentV1(global.__cyberligaDb);
-    return global.__cyberligaDb;
+  if (global.__bunkerDbV2) {
+    return global.__bunkerDbV2;
   }
 
-  let dbPath = path.join(process.cwd(), 'data', 'cyberliga.db');
-  const isServerlessRuntime = Boolean(
-    process.env.NETLIFY ||
-      process.env.AWS_LAMBDA_FUNCTION_NAME ||
-      process.env.LAMBDA_TASK_ROOT
-  );
-
-  if (isServerlessRuntime) {
-    dbPath = path.join(os.tmpdir(), 'bunker-ua.db');
-  } else {
-    try {
-      const dataDir = path.join(process.cwd(), 'data');
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-      }
-    } catch {
-      dbPath = path.join(os.tmpdir(), 'bunker-ua.db');
-    }
-  }
-
+  const rootDir = getDataRootDir();
+  const dbPath = path.join(rootDir, 'bunker_v2.db');
   const sqlite = (process as NodeWithBuiltin).getBuiltinModule('node:sqlite');
   let db: SqliteDatabase;
   try {
     db = new sqlite.DatabaseSync(dbPath);
   } catch {
-    db = new sqlite.DatabaseSync(path.join(os.tmpdir(), 'bunker-ua.db'));
+    db = new sqlite.DatabaseSync(path.join(os.tmpdir(), 'bunker_v2.db'));
   }
 
-  initSchema(db);
-  global.__cyberligaSchemaV3 = true;
-
-  const countRow = db
-    .prepare('SELECT COUNT(*) as cnt FROM users')
-    .get() as { cnt: number } | undefined;
-
-  if (!countRow || Number(countRow.cnt) === 0) {
-    seedDatabase(db);
-  } else {
-    ensureRealTournamentV1(db);
-  }
-
-  global.__cyberligaDb = db;
+  initSchemaV2(db);
+  global.__bunkerDbV2 = db;
   return db;
 }
 

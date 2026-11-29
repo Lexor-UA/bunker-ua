@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
   process.env.CYBERLIGA_SECRET ||
   'cyberliga-ua-fc27-super-secret-hmac-key-2026';
 

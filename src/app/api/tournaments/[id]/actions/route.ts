@@ -1,20 +1,50 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/session';
+import { getCurrentUser, isPrivilegedRole } from '@/lib/session';
 import {
+  computeGroupStandings,
   deleteTournament,
   fillTournamentWithDemoPlayers,
   finalizeTournamentAndAwardPoints,
   generatePlayoffBracket,
+  getTournamentBySlugOrId,
+  getTournamentMatches,
+  getTournamentParticipants,
   registerPlayerForTournament,
   runClubDraft,
   runGroupDraw,
+  runSwissRoundDraw,
   simulateRemainingGroupMatches,
   unregisterPlayerFromTournament,
   updateTournamentDetails,
 } from '@/lib/tournament-engine';
-import type { ClubPoolType } from '@/lib/types';
+import type {
+  ClubPoolType,
+  SeriesFormat,
+  TournamentFormat,
+} from '@/lib/types';
 
 export const runtime = 'nodejs';
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const tournament = getTournamentBySlugOrId(id);
+  if (!tournament) {
+    return NextResponse.json({ error: 'Турнір не знайдено.' }, { status: 404 });
+  }
+  const participants = getTournamentParticipants(tournament.id);
+  const matches = getTournamentMatches(tournament.id);
+  const standings = computeGroupStandings(tournament.id);
+  return NextResponse.json({
+    ok: true,
+    tournament,
+    participants,
+    matches,
+    standings,
+  });
+}
 
 export async function POST(
   req: Request,
@@ -34,7 +64,11 @@ export async function POST(
     const action = String(body.action || '');
 
     if (action === 'register') {
-      const participant = registerPlayerForTournament(id, user.id);
+      const slotNumber =
+        body.slotNumber !== undefined && body.slotNumber !== null
+          ? Number(body.slotNumber)
+          : null;
+      const participant = registerPlayerForTournament(id, user.id, slotNumber);
       return NextResponse.json({ ok: true, participant });
     }
 
@@ -43,8 +77,7 @@ export async function POST(
       return NextResponse.json({ ok: true });
     }
 
-    // Усі наступні дії керування турніром вимагають прав ADMIN
-    if (user.role !== 'ADMIN') {
+    if (!isPrivilegedRole(user.role)) {
       return NextResponse.json(
         { error: 'Ця дія доступна лише Головному Судді / Адміністратору.' },
         { status: 403 }
@@ -64,16 +97,30 @@ export async function POST(
     }
 
     if (action === 'update_tournament') {
-      const maxPlayersRaw = Number(body.maxPlayers);
-      const maxPlayers: 8 | 16 | 32 =
-        maxPlayersRaw === 8 || maxPlayersRaw === 32 ? maxPlayersRaw : 16;
+      const maxPlayers = Math.min(
+        128,
+        Math.max(4, Math.floor(Number(body.maxPlayers) || 16))
+      );
 
       const updated = updateTournamentDetails(id, {
         title: String(body.title || ''),
         subtitle: String(body.subtitle || ''),
-        prizePoolUah: Number(body.prizePoolUah ?? 10000),
+        format: body.format ? (String(body.format) as TournamentFormat) : undefined,
+        prizePoolUah: Number(body.prizePoolUah ?? 0),
         entryFeeUah: Number(body.entryFeeUah ?? 0),
         maxPlayers,
+        swissRounds:
+          body.swissRounds !== undefined ? Number(body.swissRounds) : undefined,
+        qualifiersCount:
+          body.qualifiersCount !== undefined
+            ? Number(body.qualifiersCount)
+            : undefined,
+        playoffSeriesFormat: body.playoffSeriesFormat
+          ? (String(body.playoffSeriesFormat) as SeriesFormat)
+          : undefined,
+        finalSeriesFormat: body.finalSeriesFormat
+          ? (String(body.finalSeriesFormat) as SeriesFormat)
+          : undefined,
         monthLabel: String(body.monthLabel || ''),
         startDate: String(body.startDate || ''),
         rulesNote: String(body.rulesNote || ''),
@@ -108,6 +155,11 @@ export async function POST(
       return NextResponse.json({ ok: true, ...result });
     }
 
+    if (action === 'swiss_round') {
+      const result = runSwissRoundDraw(id);
+      return NextResponse.json({ ok: true, ...result });
+    }
+
     if (action === 'simulate_groups') {
       const simulated = simulateRemainingGroupMatches(id);
       return NextResponse.json({ ok: true, simulated });
@@ -130,4 +182,3 @@ export async function POST(
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 }
-

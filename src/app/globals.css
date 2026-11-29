@@ -295,3 +295,12 @@ details > summary::-webkit-details-marker {
 ::-webkit-scrollbar-thumb:hover {
   background: #3e455c;
 }
+
+/* Prevent iOS Safari automatic viewport zoom when tapping form inputs on mobile */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

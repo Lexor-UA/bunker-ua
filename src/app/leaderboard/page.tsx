@@ -1,7 +1,8 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, Trophy } from 'lucide-react';
-import { getLeaderboard } from '@/lib/tournament-engine';
+import { getLeaderboard, getPickemData } from '@/lib/tournament-engine';
+import { BUNKER_MEDIA } from '@/lib/visual-assets';
 import { LeaderboardClient } from '@/components/LeaderboardClient';
 import { ProPlayerCard } from '@/components/ProPlayerCard';
 import { UaFlag } from '@/components/UaFlag';
@@ -11,41 +12,51 @@ export const dynamic = 'force-dynamic';
 export default function LeaderboardPage() {
   const players = getLeaderboard();
   const top3 = players.slice(0, 3);
+  const { leaderboard: pickemLeaders } = getPickemData('trn_oct_2026', null);
 
   return (
     <div className="max-w-[1520px] mx-auto px-4 sm:px-8 lg:px-12 pt-8 sm:pt-10 space-y-12 pb-12">
-      {/* 1. CLEAN LEADERBOARD HEADER */}
-      <section className="glass-panel rounded-[32px] border border-white/[0.1] p-7 sm:p-9 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-2.5 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-xs font-bold text-white">
-            <UaFlag className="w-3.5 h-2.5" />
-            <span>Сезон 2026/27 • Рейтинг гравців України</span>
+      {/* 1. VISUAL BUNKER LEADERBOARD HERO */}
+      <section className="relative overflow-hidden rounded-[32px] border border-amber-400/25 bg-[#060912] p-7 sm:p-10 shadow-2xl">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={BUNKER_MEDIA.heroDuelAlt}
+          alt="BUNKER 1v1 Leaderboard"
+          className="absolute inset-0 h-full w-full object-cover opacity-45"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#050811] via-[#050811]/85 to-black/40" />
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-black/65 border border-amber-400/35 text-xs font-bold text-amber-300 backdrop-blur-md">
+              <UaFlag className="w-3.5 h-2.5" />
+              <span>Сезон 2026/27 • Національний рейтинг + ELO + Оракули</span>
+            </div>
+
+            <h1 className="font-display text-3xl sm:text-4xl font-black text-white tracking-[-0.03em]">
+              Таблиця лідерів <span className="text-amber-300">BUNKER FC 1v1</span>
+            </h1>
+
+            <p className="text-sm text-slate-200 leading-relaxed">
+              Динамічний рейтинг ELO, AI-телеметрія Expected Goals (xG), турнір
+              прогнозистів Pick’em та пошана меценатів Банки ЗСУ.
+            </p>
           </div>
 
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white tracking-[-0.03em]">
-            Таблиця лідерів <span className="diia-gradient-text">BUNKER FC 1v1</span>
-          </h1>
-
-          <p className="text-sm text-slate-300 leading-relaxed">
-            Очки нараховуються за кожен зіграний благодійний турнір. ТОП-16
-            гравців сезону отримують путівку у Підсумковий Кубок Сезону за
-            головний трофей від воїнів ЗСУ.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <Link
-            href="/tournaments/november-cup-2026"
-            className="px-6 py-3.5 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#040814] hover:brightness-110 text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-all shadow-[0_12px_28px_rgba(245,196,81,0.3)]"
-          >
-            <Trophy className="w-4 h-4" />
-            <span>Подати заявку на Турнір #2</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <Link
+              href="/tournaments/november-cup-2026"
+              className="px-6 py-3.5 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#040814] hover:brightness-110 text-xs sm:text-sm font-black inline-flex items-center gap-2 transition-all shadow-[0_12px_28px_rgba(245,196,81,0.35)]"
+            >
+              <Trophy className="w-4 h-4" />
+              <span>Зайняти капсулу в Турнірі #2</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
       </section>
 
-      {/* 2. TOP-3 PODIUM */}
+      {/* 2. PHOTOGRAPHIC TOP-3 PODIUM */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {([1, 2, 3] as const).map((slotRank, idx) => {
           const p = top3[idx];
@@ -56,8 +67,8 @@ export default function LeaderboardPage() {
         })}
       </section>
 
-      {/* 3. FULL RANKING TABLE */}
-      <LeaderboardClient players={players} />
+      {/* 3. MULTI-TAB RANKING TABLE (SEASON / ELO / PICK'EM / ZSU PATRONS) */}
+      <LeaderboardClient players={players} pickemLeaders={pickemLeaders} />
     </div>
   );
 }

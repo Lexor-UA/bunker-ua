@@ -19,6 +19,7 @@ import {
   getPlayerProfileByNicknameOrId,
   listTournaments,
 } from '@/lib/tournament-engine';
+import { getEloDivision, getPlayerPortraitUrl } from '@/lib/visual-assets';
 import { ClubCrest, getSmartInitials } from '@/components/ClubCrest';
 import { NfcIcon, TacticalPitchArt } from '@/components/FintechArt';
 import { HoloCard } from '@/components/HoloCard';
@@ -73,14 +74,8 @@ export default async function PlayerProfilePage({
   const defStat = Math.min(95, Math.max(83, proOvr - 1 + (gd > 5 ? 2 : 0)));
 
   const inTop32 = nationalRank <= 32;
-
-  // Відображаємо фото лише якщо гравець сам завантажив власний аватар; за замовчуванням — чиста клубна монограма без чужих фото
-  const resolvedPortraitSrc =
-    player.avatarUrl &&
-    player.avatarUrl.trim() !== '' &&
-    player.avatarUrl.trim() !== 'monogram'
-      ? player.avatarUrl
-      : null;
+  const eloDiv = getEloDivision(player.eloRating);
+  const resolvedPortraitSrc = getPlayerPortraitUrl(player);
 
   const cardVariant =
     nationalRank === 1 ? 'gold' : nationalRank <= 3 ? 'diia' : 'mint';
@@ -413,6 +408,56 @@ export default async function PlayerProfilePage({
               </div>
               <div className="text-[0.68rem] font-mono text-slate-300">
                 Зіграно турнірів: {participations.length}
+              </div>
+            </div>
+          </section>
+
+          {/* AI Auto-VAR Match Telemetry Strip */}
+          <section className="glass-panel rounded-[28px] p-5 sm:p-6 border border-emerald-400/25 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                <Sparkles className="w-4 h-4" />
+                <span>AI Auto-VAR Телеметрія Гравця & Дивізіон ELO</span>
+              </span>
+              <span
+                style={{ color: eloDiv.color }}
+                className="font-mono text-xs font-black uppercase"
+              >
+                {eloDiv.label} • ELO {player.eloRating}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-2xl bg-black/40 border border-white/10 p-3.5">
+                <div className="text-[0.65rem] text-slate-400 uppercase font-mono">
+                  Рейтинг ELO
+                </div>
+                <div className="font-mono text-xl font-black text-amber-300 mt-0.5">
+                  {player.eloRating}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-black/40 border border-white/10 p-3.5">
+                <div className="text-[0.65rem] text-slate-400 uppercase font-mono">
+                  Середній xG / матч
+                </div>
+                <div className="font-mono text-xl font-black text-emerald-300 mt-0.5">
+                  {player.avgXg.toFixed(2)}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-black/40 border border-white/10 p-3.5">
+                <div className="text-[0.65rem] text-slate-400 uppercase font-mono">
+                  Володіння м’ячем
+                </div>
+                <div className="font-mono text-xl font-black text-white mt-0.5">
+                  {Math.round(player.avgPossession)}%
+                </div>
+              </div>
+              <div className="rounded-2xl bg-black/40 border border-white/10 p-3.5">
+                <div className="text-[0.65rem] text-slate-400 uppercase font-mono">
+                  Точність пасів
+                </div>
+                <div className="font-mono text-xl font-black text-sky-300 mt-0.5">
+                  {Math.round(player.avgPassAcc)}%
+                </div>
               </div>
             </div>
           </section>

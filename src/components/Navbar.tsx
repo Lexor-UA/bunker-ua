@@ -1,22 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ExternalLink,
   LogOut,
   Menu,
+  Radio,
   Swords,
   UserPlus,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Match, PlatformType, User } from '@/lib/types';
-import {
-  EUROPEAN_CITIES,
-  UKRAINIAN_CITIES,
-  ZSU_MONOBANK_JAR_URL,
-} from '@/lib/constants';
+import { ZSU_MONOBANK_JAR_URL } from '@/lib/constants';
 import { BrandLogo } from './BrandLogo';
 import { ModalDialog } from './ModalDialog';
 import { UaFlag } from './UaFlag';
@@ -25,12 +23,14 @@ interface NavbarProps {
   currentUser: User | null;
   disputedCount: number;
   activeMatch?: (Match & { tournamentSlug: string; tournamentTitle: string }) | null;
+  compactSpatial?: boolean;
 }
 
 export function Navbar({
   currentUser,
   disputedCount,
   activeMatch = null,
+  compactSpatial = false,
 }: NavbarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -39,31 +39,37 @@ export function Navbar({
   const [authOpen, setAuthOpen] = useState(false);
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [busy, setBusy] = useState(false);
+  const [readyBusy, setReadyBusy] = useState(false);
+  const [isReadyLocal, setIsReadyLocal] = useState(
+    Boolean(currentUser?.isReadyNow)
+  );
   const [error, setError] = useState<string | null>(null);
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
 
-  const [nickname, setNickname] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [city, setCity] = useState('');
-  const [customCity, setCustomCity] = useState('');
-  const [platform, setPlatform] = useState<PlatformType | ''>('');
+  // Швидка реєстрація в 3 поля (EA ID + Консоль + Telegram + Пароль)
   const [eaId, setEaId] = useState('');
+  const [platform, setPlatform] = useState<PlatformType>('PS5');
   const [telegram, setTelegram] = useState('');
+  const [city, setCity] = useState('Київ');
+  const [regPassword, setRegPassword] = useState('');
 
-  const resolvedCity = city === 'CUSTOM' ? customCity.trim() : city.trim();
-  const isRegisterFormComplete =
-    nickname.trim().length >= 3 &&
-    fullName.trim().length >= 2 &&
-    eaId.trim().length >= 2 &&
-    (platform === 'PS5' || platform === 'PC' || platform === 'XBOX') &&
-    resolvedCity.length >= 2 &&
-    telegram.trim().length >= 2 &&
-    email.trim().includes('@') &&
-    regPassword.length >= 5;
+  useEffect(() => {
+    setIsReadyLocal(Boolean(currentUser?.isReadyNow));
+  }, [currentUser?.isReadyNow]);
+
+  // Allow any child component (e.g. 3D Stadium HUD) to open the Auth Modal via custom event
+  useEffect(() => {
+    const handler = (ev: Event) => {
+      const custom = ev as CustomEvent<{ tab?: 'login' | 'register' }>;
+      setAuthTab(custom.detail?.tab || 'register');
+      setError(null);
+      setAuthOpen(true);
+    };
+    window.addEventListener('bunker:open-auth', handler);
+    return () => window.removeEventListener('bunker:open-auth', handler);
+  }, []);
 
   async function handleLogout() {
     setBusy(true);
@@ -76,6 +82,27 @@ export function Navbar({
       router.refresh();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleToggleReady() {
+    if (!currentUser || readyBusy) return;
+    setReadyBusy(true);
+    try {
+      if (isReadyLocal) {
+        await fetch('/api/matchmaking/ready', { method: 'DELETE' });
+        setIsReadyLocal(false);
+      } else {
+        await fetch('/api/matchmaking/ready', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ durationMinutes: 60 }),
+        });
+        setIsReadyLocal(true);
+      }
+      router.refresh();
+    } finally {
+      setReadyBusy(false);
     }
   }
 
@@ -101,37 +128,27 @@ export function Navbar({
     }
   }
 
-  async function handleRegister(e: React.FormEvent) {
+  async function handleFastRegister(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-
-    if (!isRegisterFormComplete) {
-      setError(
-        'Будь ласка, заповніть усі обов’язкові поля (*) перед створенням картки гравця.'
-      );
-      return;
-    }
-
     setBusy(true);
     try {
       const res = await fetch('/api/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'register',
-          nickname: nickname.trim(),
-          fullName: fullName.trim(),
-          email: email.trim(),
-          password: regPassword,
-          city: resolvedCity,
-          platform,
+          action: 'fast_register',
           eaId: eaId.trim(),
+          nickname: eaId.trim(),
+          platform,
           telegram: telegram.trim(),
+          city: city.trim() || 'Київ',
+          password: regPassword,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Помилка реєстрації');
+        setError(data.error || 'Помилка створення профілю');
         return;
       }
       setAuthOpen(false);
@@ -141,7 +158,11 @@ export function Navbar({
     }
   }
 
-  const isAdmin = currentUser?.role === 'ADMIN';
+  const isAdmin =
+    currentUser?.role === 'ADMIN' ||
+    currentUser?.role === 'OWNER' ||
+    currentUser?.role === 'REFEREE';
+
   const myOpponent =
     activeMatch && currentUser
       ? activeMatch.player1Id === currentUser.id
@@ -150,15 +171,15 @@ export function Navbar({
       : null;
 
   const navLinks: Array<{ href: string; label: string; badge?: number }> = [
-    { href: '/', label: 'Головна' },
+    { href: '/', label: '3D Бункер' },
     { href: '/tournaments', label: 'Турніри' },
-    { href: '/leaderboard', label: 'Рейтинг' },
-    { href: '/rules', label: 'Правила' },
+    { href: '/leaderboard', label: 'Рейтинг & ELO' },
+    { href: '/rules', label: 'Регламент' },
     ...(isAdmin
       ? [
           {
             href: '/admin',
-            label: 'Адмін',
+            label: 'VAR / Адмін',
             badge: disputedCount > 0 ? disputedCount : undefined,
           },
         ]
@@ -167,15 +188,34 @@ export function Navbar({
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-white/[0.09] bg-[#12151E]/75 backdrop-blur-2xl">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 h-[4.5rem] flex items-center justify-between gap-4">
-          {/* Minimalist Diia/Monobank Brand Mark */}
-          <Link href="/" className="group shrink-0">
-            <BrandLogo size="md" />
+      <header
+        className={
+          compactSpatial
+            ? 'sticky md:fixed top-0 inset-x-0 z-40 border-b border-white/[0.08] md:border-none bg-[#060913]/90 md:bg-transparent backdrop-blur-2xl md:backdrop-blur-none md:pointer-events-none px-3 sm:px-6 py-2 md:py-0 md:pt-3.5'
+            : 'sticky top-0 z-40 border-b border-white/[0.08] bg-[#060913]/88 backdrop-blur-2xl'
+        }
+      >
+        <div
+          className={
+            compactSpatial
+              ? 'max-w-[1680px] mx-auto flex items-center justify-between gap-2 sm:gap-3'
+              : 'max-w-[1600px] mx-auto px-3 sm:px-8 lg:px-12 h-14 sm:h-[4.25rem] flex items-center justify-between gap-3 sm:gap-4'
+          }
+        >
+          {/* Brand Pill */}
+          <Link
+            href="/"
+            className={`pointer-events-auto group shrink-0 ${
+              compactSpatial
+                ? 'md:px-3.5 md:py-1.5 md:rounded-full md:bg-[#070A14]/80 md:border md:border-white/[0.12] md:backdrop-blur-2xl md:shadow-lg'
+                : ''
+            }`}
+          >
+            <BrandLogo size="sm" />
           </Link>
 
-          {/* Floating Monobank/iOS Segmented Capsule Navigation */}
-          <nav className="hidden xl:flex items-center gap-1 bg-white/[0.06] p-1 rounded-full border border-white/[0.12] backdrop-blur-xl">
+          {/* Segmented Spatial Capsule Navigation */}
+          <nav className="pointer-events-auto hidden xl:flex items-center gap-1 bg-[#070A14]/80 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl shadow-lg">
             {navLinks.map((item) => {
               const isActive =
                 item.href === '/'
@@ -187,7 +227,7 @@ export function Navbar({
                   href={item.href}
                   className={`relative px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                     isActive
-                      ? 'bg-white text-[#09090B] shadow-sm'
+                      ? 'bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] shadow-sm font-extrabold'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
@@ -202,54 +242,67 @@ export function Navbar({
             })}
           </nav>
 
-          {/* Tactile Pill Controls */}
-          <div className="hidden md:flex items-center gap-2.5 shrink-0">
-            <a
-              href={ZSU_MONOBANK_JAR_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3.5 py-1.5 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 text-xs font-extrabold text-gold inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
-            >
-              <UaFlag className="w-3.5 h-2.5 shrink-0" />
-              <span>Банка ЗСУ</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
+          {/* Right Action Pills */}
+          <div className="pointer-events-auto hidden md:flex items-center gap-2 shrink-0">
+            {!compactSpatial && (
+              <a
+                href={ZSU_MONOBANK_JAR_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-1.5 rounded-full bg-amber-400/12 hover:bg-amber-400/22 border border-amber-400/35 text-xs font-extrabold text-gold inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
+              >
+                <UaFlag className="w-3.5 h-2.5 shrink-0" />
+                <span>Банка ЗСУ</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
 
             {currentUser ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 bg-[#070A14]/80 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl">
+                <button
+                  type="button"
+                  disabled={readyBusy}
+                  onClick={handleToggleReady}
+                  title="Сповістити суперників, що ви зараз біля консолі і готові зіграти матч"
+                  className={`px-3 py-1.5 rounded-full text-[0.7rem] font-extrabold inline-flex items-center gap-1.5 transition-all ${
+                    isReadyLocal
+                      ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/40 shadow-[0_0_15px_rgba(16,185,129,0.25)]'
+                      : 'bg-white/[0.05] text-slate-300 hover:text-white border border-white/10'
+                  }`}
+                >
+                  <Radio
+                    className={`w-3 h-3 ${
+                      isReadyLocal ? 'text-emerald-400 animate-pulse' : 'text-slate-400'
+                    }`}
+                  />
+                  <span>{isReadyLocal ? 'Біля консолі' : 'Я онлайн'}</span>
+                </button>
+
                 {activeMatch && myOpponent && (
                   <Link
                     href={`/tournaments/${activeMatch.tournamentSlug}?match=${activeMatch.id}`}
-                    className="px-3.5 py-1.5 rounded-full bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/35 text-xs font-extrabold text-pitch inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
+                    className="px-3 py-1.5 rounded-full bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-[0.7rem] font-extrabold text-sky-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
                   >
                     <Swords className="w-3.5 h-3.5" />
-                    <span>Мій матч vs {myOpponent.nickname} →</span>
+                    <span>vs {myOpponent.nickname}</span>
                   </Link>
                 )}
 
                 <Link
                   href={`/players/${encodeURIComponent(currentUser.nickname)}`}
-                  title="Відкрити мій БУНКЕР ID Паспорт гравця"
-                  className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] hover:border-white/25 whitespace-nowrap transition-all"
+                  title="Відкрити БУНКЕР ID Паспорт гравця"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] whitespace-nowrap transition-all"
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    className="w-2 h-2 rounded-full shrink-0"
                     style={{ backgroundColor: currentUser.avatarColor }}
                   />
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-bold text-white">
-                      {currentUser.nickname}
-                    </span>
-                    {currentUser.role === 'ADMIN' ? (
-                      <span className="px-2 py-0.5 rounded-full text-[0.6rem] font-bold bg-amber-400/20 text-gold">
-                        Суддя
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[0.65rem] font-mono font-bold bg-white/[0.1] text-slate-100 tabular-nums">
-                        {currentUser.seasonPoints} pts
-                      </span>
-                    )}
-                  </div>
+                  <span className="text-xs font-bold text-white">
+                    {currentUser.nickname}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[0.62rem] font-mono font-bold bg-white/[0.1] text-amber-200 tabular-nums">
+                    {isAdmin ? 'VAR' : `${currentUser.eloRating}`}
+                  </span>
                 </Link>
 
                 <button
@@ -257,24 +310,13 @@ export function Navbar({
                   disabled={busy}
                   onClick={handleLogout}
                   aria-label="Вийти з акаунта"
-                  className="p-2 rounded-full text-slate-300 hover:text-white hover:bg-white/[0.12] border border-white/[0.12] transition-colors"
+                  className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-white/[0.1] transition-colors"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-3.5 h-3.5" />
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2 whitespace-nowrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab('register');
-                    setError(null);
-                    setAuthOpen(true);
-                  }}
-                  className="px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap bg-white/[0.07] hover:bg-white/[0.14] text-white border border-white/15 transition-all"
-                >
-                  Реєстрація
-                </button>
+              <div className="flex items-center gap-1.5 bg-[#070A14]/80 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl">
                 <button
                   type="button"
                   onClick={() => {
@@ -282,28 +324,63 @@ export function Navbar({
                     setError(null);
                     setAuthOpen(true);
                   }}
-                  className="px-5 py-2 rounded-full text-xs font-extrabold whitespace-nowrap bg-white text-[#09090B] hover:bg-neutral-100 transition-all shadow-sm"
+                  className="px-3.5 py-1.5 rounded-full text-xs font-bold text-slate-200 hover:text-white transition-all"
                 >
                   Увійти
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('register');
+                    setError(null);
+                    setAuthOpen(true);
+                  }}
+                  className="px-4 py-1.5 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] hover:brightness-110 transition-all inline-flex items-center gap-1.5"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Швидкий старт</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Mobile Burger */}
-          <button
-            type="button"
-            onClick={() => setMobileOpen((v) => !v)}
-            aria-label="Меню навігації"
-            className="xl:hidden p-2.5 rounded-full bg-white/[0.08] border border-white/[0.12] text-slate-100"
-          >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          {/* Mobile Quick Auth + Burger */}
+          <div className="pointer-events-auto flex xl:hidden items-center gap-1.5 shrink-0">
+            {!currentUser ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('register');
+                  setError(null);
+                  setAuthOpen(true);
+                }}
+                className="md:hidden px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] inline-flex items-center gap-1 shadow-sm"
+              >
+                <Zap className="w-3 h-3" />
+                <span>Старт</span>
+              </button>
+            ) : (
+              <Link
+                href={`/players/${encodeURIComponent(currentUser.nickname)}`}
+                className="md:hidden px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-white/[0.08] border border-white/15 text-white max-w-[110px] truncate"
+              >
+                {currentUser.nickname}
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-label="Меню навігації"
+              className="p-2 sm:p-2.5 rounded-full bg-[#070A14]/85 border border-white/[0.14] text-slate-100 backdrop-blur-2xl"
+            >
+              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
 
         {/* Mobile Drawer */}
         {mobileOpen && (
-          <div className="xl:hidden border-t border-white/10 bg-[#141722]/95 backdrop-blur-2xl px-4 py-4 space-y-3">
+          <div className="pointer-events-auto xl:hidden mt-2 rounded-3xl border border-white/15 bg-[#080C18]/96 backdrop-blur-2xl px-4 py-4 space-y-3 shadow-2xl">
             <div className="flex flex-col gap-1">
               {navLinks.map((item) => (
                 <Link
@@ -322,25 +399,32 @@ export function Navbar({
               ))}
             </div>
             <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-2">
-              {activeMatch && myOpponent && (
-                <Link
-                  href={`/tournaments/${activeMatch.tournamentSlug}?match=${activeMatch.id}`}
-                  onClick={() => setMobileOpen(false)}
-                  className="w-full px-4 py-2.5 rounded-full text-xs font-extrabold bg-emerald-400/20 text-pitch border border-emerald-400/35 text-center"
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={handleToggleReady}
+                  className={`w-full px-4 py-2.5 rounded-full text-xs font-extrabold border ${
+                    isReadyLocal
+                      ? 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40'
+                      : 'bg-white/[0.06] text-slate-200 border-white/15'
+                  }`}
                 >
-                  Мій матч vs {myOpponent.nickname} →
-                </Link>
+                  {isReadyLocal
+                    ? '🟢 Статус активний: Я біля консолі ЗАРАЗ'
+                    : 'Увімкнути «🟢 Я біля консолі ЗАРАЗ»'}
+                </button>
               )}
               {!currentUser ? (
                 <button
                   type="button"
                   onClick={() => {
                     setMobileOpen(false);
+                    setAuthTab('register');
                     setAuthOpen(true);
                   }}
-                  className="w-full px-4 py-2.5 rounded-full text-xs font-extrabold bg-white text-[#09090B]"
+                  className="w-full px-4 py-2.5 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E]"
                 >
-                  Увійти або Створити Профіль
+                  Швидкий старт / Вхід
                 </button>
               ) : (
                 <div className="w-full grid grid-cols-2 gap-2">
@@ -349,7 +433,7 @@ export function Navbar({
                     onClick={() => setMobileOpen(false)}
                     className="px-4 py-2.5 rounded-full text-xs font-extrabold bg-white text-[#09090B] text-center"
                   >
-                    Мій Профіль
+                    Мій Паспорт
                   </Link>
                   <button
                     type="button"
@@ -368,16 +452,16 @@ export function Navbar({
         )}
       </header>
 
-      {/* Clean Auth Modal Dialog */}
+      {/* Accessible Streamlined Auth Modal */}
       <ModalDialog
         open={authOpen}
         onClose={() => setAuthOpen(false)}
-        title={authTab === 'login' ? 'Вхід у профіль' : 'Картка нового гравця'}
-        subtitle="Єдиний БУНКЕР ID для участі у Благодійних Турнірах 1v1 на підтримку ЗСУ"
-        maxWidthClass="max-w-lg"
+        title={authTab === 'login' ? 'Вхід на BUNKER Арену' : 'Експрес-картка гравця (15 сек)'}
+        subtitle="Єдиний БУНКЕР ID для 3D-трибуни, AI Auto-VAR та рейтингу ELO"
+        maxWidthClass="max-w-md"
       >
-        <div className="space-y-5">
-          <div className="grid grid-cols-2 p-1 rounded-full bg-[#10121A]/80 border border-white/[0.12]">
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 p-1 rounded-full bg-[#080B14] border border-white/[0.12]">
             <button
               type="button"
               onClick={() => {
@@ -400,11 +484,11 @@ export function Navbar({
               }}
               className={`py-2 rounded-full text-xs font-bold transition-colors ${
                 authTab === 'register'
-                  ? 'bg-white text-[#09090B]'
+                  ? 'bg-gradient-to-r from-[#FDE68A] to-[#F5C451] text-[#09090B]'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Реєстрація
+              Новий гравець
             </button>
           </div>
 
@@ -415,220 +499,167 @@ export function Navbar({
           )}
 
           {authTab === 'login' ? (
-            <form onSubmit={handleLogin} className="space-y-4">
+            <form onSubmit={handleLogin} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-200 mb-1.5">
-                  Email або Нікнейм *
+                <label
+                  htmlFor="bunker-login-id"
+                  className="block text-xs font-semibold text-slate-200 mb-1.5"
+                >
+                  Нікнейм або Email
                 </label>
                 <input
+                  id="bunker-login-id"
+                  name="username"
+                  autoComplete="username"
                   type="text"
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="BRS_Nederfox або player@ukr.net"
-                  className="w-full px-4 py-2.5 rounded-2xl bg-[#10121A]/80 border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
+                  placeholder="BRS_Nederfox"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#080B14] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-300"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-200 mb-1.5">
-                  Пароль *
+                <label
+                  htmlFor="bunker-login-pw"
+                  className="block text-xs font-semibold text-slate-200 mb-1.5"
+                >
+                  Пароль
                 </label>
                 <input
+                  id="bunker-login-pw"
+                  name="password"
+                  autoComplete="current-password"
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full px-4 py-2.5 rounded-2xl bg-[#10121A]/80 border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#080B14] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-300"
                 />
               </div>
               <button
                 type="submit"
                 disabled={busy || !identifier.trim() || !password}
-                className="w-full py-3 rounded-full font-extrabold text-sm bg-white text-[#09090B] hover:bg-neutral-100 disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+                className="w-full py-3 rounded-full font-extrabold text-sm bg-white text-[#09090B] hover:bg-neutral-100 disabled:opacity-45 transition-all"
               >
-                {busy ? 'Вхід...' : 'Увійти'}
+                {busy ? 'Вхід...' : 'Увійти на Арену'}
               </button>
             </form>
           ) : (
-            <form onSubmit={handleRegister} className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1">
-                    Ігровий нікнейм *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={3}
-                    value={nickname}
-                    onChange={(e) => setNickname(e.target.value)}
-                    placeholder="Kyiv_Legend"
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A]/80 border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1">
-                    Ім&apos;я та Прізвище *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Іван Петренко"
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A]/80 border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
-                  />
-                </div>
+            <form onSubmit={handleFastRegister} className="space-y-3.5">
+              <div>
+                <label
+                  htmlFor="bunker-reg-eaid"
+                  className="block text-xs font-semibold text-slate-200 mb-1"
+                >
+                  EA ID / PSN Нікнейм *
+                </label>
+                <input
+                  id="bunker-reg-eaid"
+                  name="eaId"
+                  autoComplete="username"
+                  type="text"
+                  required
+                  minLength={2}
+                  value={eaId}
+                  onChange={(e) => setEaId(e.target.value)}
+                  placeholder="Kyiv_Striker_UA"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#080B14] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-300"
+                />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1">
-                    EA ID / PSN ID *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    value={eaId}
-                    onChange={(e) => setEaId(e.target.value)}
-                    placeholder="Kyiv_Legend_UA"
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A]/80 border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1">
-                    Платформа *
-                  </label>
-                  <select
-                    required
-                    value={platform}
-                    onChange={(e) =>
-                      setPlatform(e.target.value as PlatformType)
-                    }
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A] border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
+              <div className="grid grid-cols-3 gap-2">
+                {(['PS5', 'PC', 'XBOX'] as const).map((plat) => (
+                  <button
+                    key={plat}
+                    type="button"
+                    onClick={() => setPlatform(plat)}
+                    className={`py-2.5 rounded-2xl text-xs font-extrabold border transition-all ${
+                      platform === plat
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                        : 'bg-[#080B14] border-white/12 text-slate-300 hover:text-white'
+                    }`}
                   >
-                    <option value="" disabled>
-                      Оберіть платформу...
-                    </option>
-                    <option value="PS5">PlayStation 5</option>
-                    <option value="PC">PC (EA App / Steam)</option>
-                    <option value="XBOX">Xbox Series X|S</option>
-                  </select>
-                </div>
+                    {plat}
+                  </button>
+                ))}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-200 mb-1">
-                      Місто (Україна / Європа) *
-                    </label>
-                    <select
-                      required
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A] border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
-                    >
-                      <option value="" disabled>
-                        Оберіть місто...
-                      </option>
-                      <optgroup label="Україна">
-                        {UKRAINIAN_CITIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </optgroup>
-                      <optgroup label="Європа та Світ">
-                        {EUROPEAN_CITIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </optgroup>
-                      <option value="CUSTOM">
-                        Інше місто (ввести вручну)...
-                      </option>
-                    </select>
-                  </div>
-
-                  {city === 'CUSTOM' && (
-                    <input
-                      type="text"
-                      required
-                      minLength={2}
-                      value={customCity}
-                      onChange={(e) => setCustomCity(e.target.value)}
-                      placeholder="Введіть ваше місто та країну..."
-                      className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A]/80 border border-sky-400/45 text-sm text-white focus:outline-none focus:border-sky-300"
-                    />
-                  )}
-                </div>
-
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1">
-                    Telegram (для зв&apos;язку 1v1) *
+                  <label
+                    htmlFor="bunker-reg-tg"
+                    className="block text-xs font-semibold text-slate-200 mb-1"
+                  >
+                    Ваш @Telegram *
                   </label>
                   <input
+                    id="bunker-reg-tg"
+                    name="telegram"
                     type="text"
                     required
                     minLength={2}
                     value={telegram}
                     onChange={(e) => setTelegram(e.target.value)}
-                    placeholder="@kyiv_legend"
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A]/80 border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
+                    placeholder="@kyiv_striker"
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-[#080B14] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-300"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="bunker-reg-city"
+                    className="block text-xs font-semibold text-slate-200 mb-1"
+                  >
+                    Місто
+                  </label>
+                  <input
+                    id="bunker-reg-city"
+                    name="city"
+                    autoComplete="address-level2"
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="Київ"
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-[#080B14] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-300"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1">
-                    Email *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="player@ukr.net"
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A]/80 border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1">
-                    Пароль *
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={5}
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
-                    placeholder="Мінімум 5 символів"
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#10121A]/80 border border-white/15 text-sm text-white focus:outline-none focus:border-white/45"
-                  />
-                </div>
+              <div>
+                <label
+                  htmlFor="bunker-reg-pw"
+                  className="block text-xs font-semibold text-slate-200 mb-1"
+                >
+                  Пароль (мін. 5 символів) *
+                </label>
+                <input
+                  id="bunker-reg-pw"
+                  name="new-password"
+                  autoComplete="new-password"
+                  type="password"
+                  required
+                  minLength={5}
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#080B14] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-300"
+                />
               </div>
-
-              {!isRegisterFormComplete && (
-                <div className="px-3.5 py-2 rounded-xl bg-amber-400/10 border border-amber-400/25 text-[0.72rem] text-amber-200/95 text-center font-medium">
-                  Заповніть усі обов&apos;язкові поля (*) вище, щоб створити
-                  картку гравця
-                </div>
-              )}
 
               <button
                 type="submit"
-                disabled={busy || !isRegisterFormComplete}
-                className="w-full py-3 rounded-full font-extrabold text-sm bg-white text-[#09090B] hover:bg-neutral-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
+                disabled={
+                  busy ||
+                  eaId.trim().length < 2 ||
+                  telegram.trim().length < 2 ||
+                  regPassword.length < 5
+                }
+                className="w-full py-3 rounded-full font-extrabold text-sm bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] hover:brightness-110 disabled:opacity-40 transition-all flex items-center justify-center gap-2"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>
-                  {busy ? 'Створення...' : 'Створити картку гравця'}
+                  {busy ? 'Створення...' : 'Створити БУНКЕР ID за 1 клік'}
                 </span>
               </button>
             </form>

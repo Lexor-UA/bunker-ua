@@ -5,17 +5,21 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  Bot,
+  Camera,
   CheckCircle2,
   Clock,
   Copy,
   ExternalLink,
-  ImagePlus,
   Scale,
   Send,
   ShieldAlert,
+  Sparkles,
+  Tv,
   Zap,
 } from 'lucide-react';
-import type { Match, User } from '@/lib/types';
+import type { ScannedMatchTelemetry } from '@/lib/gemini-ai';
+import type { AiArbiterVerdict, Match, User } from '@/lib/types';
 import { ClubCrest } from './ClubCrest';
 import { ModalDialog } from './ModalDialog';
 
@@ -33,7 +37,7 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Некоректний файл зображення'));
       img.onload = () => {
-        const maxWidth = 960;
+        const maxWidth = 1280;
         const scale = Math.min(1, maxWidth / img.width);
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(img.width * scale);
@@ -44,7 +48,7 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
           return;
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
+        resolve(canvas.toDataURL('image/jpeg', 0.84));
       };
       img.src = String(reader.result);
     };
@@ -62,7 +66,14 @@ export function MatchRoomModal({
   const [score2, setScore2] = useState<string>('0');
   const [pen1, setPen1] = useState<string>('');
   const [pen2, setPen2] = useState<string>('');
+  const [gameNumber, setGameNumber] = useState<number>(1);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
+  const [scannedTelemetry, setScannedTelemetry] =
+    useState<ScannedMatchTelemetry | null>(null);
+  const [scanningAi, setScanningAi] = useState(false);
+  const [aiVerdict, setAiVerdict] = useState<AiArbiterVerdict | null>(null);
+  const [verdictBusy, setVerdictBusy] = useState(false);
+
   const [adminNote, setAdminNote] = useState<string>('');
   const [disputeReason, setDisputeReason] = useState<string>('');
   const [showDisputeForm, setShowDisputeForm] = useState(false);
@@ -76,7 +87,14 @@ export function MatchRoomModal({
     setScore2(match.score2 !== null ? String(match.score2) : '0');
     setPen1(match.penalties1 !== null ? String(match.penalties1) : '');
     setPen2(match.penalties2 !== null ? String(match.penalties2) : '');
+    const nextGame = Math.min(
+      match.seriesFormat === 'BO5' ? 5 : match.seriesFormat === 'BO3' ? 3 : 1,
+      (match.games?.length ?? 0) + 1
+    );
+    setGameNumber(nextGame);
     setProofUrl(match.proofImageUrl);
+    setScannedTelemetry(null);
+    setAiVerdict(match.aiArbiterVerdict ?? null);
     setAdminNote(match.adminNote || '');
     setDisputeReason('');
     setShowDisputeForm(false);
@@ -87,7 +105,10 @@ export function MatchRoomModal({
 
   const p1 = match.player1;
   const p2 = match.player2;
-  const isAdmin = currentUser?.role === 'ADMIN';
+  const isAdmin =
+    currentUser?.role === 'ADMIN' ||
+    currentUser?.role === 'OWNER' ||
+    currentUser?.role === 'REFEREE';
   const isParticipant =
     Boolean(currentUser) &&
     (currentUser?.id === match.player1Id || currentUser?.id === match.player2Id);
@@ -95,6 +116,7 @@ export function MatchRoomModal({
 
   const isPlayoffDraw =
     match.stage === 'PLAYOFF' &&
+    match.seriesFormat === 'BO1' &&
     score1 !== '' &&
     score2 !== '' &&
     Number(score1) === Number(score2);
@@ -112,16 +134,91 @@ export function MatchRoomModal({
       : null;
   const opponent = isP1 ? p2 : isP2 ? p1 : null;
 
+  const maxGamesInSeries =
+    match.seriesFormat === 'BO5' ? 5 : match.seriesFormat === 'BO3' ? 3 : 1;
+
   function formatCheckInTime(iso?: string | null): string | null {
     if (!iso) return null;
     try {
-      const d = new Date(iso);
-      return d.toLocaleTimeString('uk-UA', {
+      return new Date(iso).toLocaleTimeString('uk-UA', {
         hour: '2-digit',
         minute: '2-digit',
       });
     } catch {
       return 'Підтверджено';
+    }
+  }
+
+  async function handleCopy(text: string, label?: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedText(label || text);
+      setTimeout(() => setCopiedText(null), 2000);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleAiScanFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !match) return;
+    setError(null);
+    setScanningAi(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      const res = await fetch('/api/ai/scan-proof', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageDataUrl: dataUrl,
+          matchId: match.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Помилка AI Auto-VAR сканування');
+        return;
+      }
+      setProofUrl(data.proofImageUrl);
+      const scan = data.scan as ScannedMatchTelemetry;
+      setScannedTelemetry(scan);
+      setScore1(String(scan.score1));
+      setScore2(String(scan.score2));
+      if (scan.penalties1 !== null && scan.penalties2 !== null) {
+        setPen1(String(scan.penalties1));
+        setPen2(String(scan.penalties2));
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Помилка завантаження скріншоту'
+      );
+    } finally {
+      setScanningAi(false);
+    }
+  }
+
+  async function handleRequestAiVerdict() {
+    if (!match) return;
+    setVerdictBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/ai/var-verdict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          matchId: match.id,
+          additionalContext: disputeReason || adminNote,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Помилка виклику AI-Арбітра');
+        return;
+      }
+      setAiVerdict(data.verdict);
+      router.refresh();
+    } finally {
+      setVerdictBusy(false);
     }
   }
 
@@ -137,7 +234,7 @@ export function MatchRoomModal({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Помилка підтвердження готовності');
+        setError(data.error || 'Помилка Check-in');
         return;
       }
       router.refresh();
@@ -175,29 +272,6 @@ export function MatchRoomModal({
     }
   }
 
-  async function handleCopy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedText(text);
-      setTimeout(() => setCopiedText(null), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
-  }
-
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const dataUrl = await compressImageFileToDataUrl(file);
-      setProofUrl(dataUrl);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Помилка завантаження скріншоту'
-      );
-    }
-  }
-
   async function handleSubmitScore(e: React.FormEvent) {
     e.preventDefault();
     if (!match) return;
@@ -213,9 +287,27 @@ export function MatchRoomModal({
           score2: Number(score2),
           penalties1: isPlayoffDraw ? Number(pen1) : null,
           penalties2: isPlayoffDraw ? Number(pen2) : null,
+          gameNumber,
           proofImageUrl: proofUrl,
           adminNote: isAdmin ? adminNote : null,
           instantConfirm: isAdmin,
+          telemetry: scannedTelemetry
+            ? {
+                p1Xg: scannedTelemetry.p1Xg,
+                p2Xg: scannedTelemetry.p2Xg,
+                p1Shots: scannedTelemetry.p1Shots,
+                p2Shots: scannedTelemetry.p2Shots,
+                p1Possession: scannedTelemetry.p1Possession,
+                p2Possession: scannedTelemetry.p2Possession,
+                p1PassAcc: scannedTelemetry.p1PassAcc,
+                p2PassAcc: scannedTelemetry.p2PassAcc,
+                p1RedCards: scannedTelemetry.p1RedCards,
+                p2RedCards: scannedTelemetry.p2RedCards,
+                aiConfidence: scannedTelemetry.confidence,
+                aiVerificationStatus: scannedTelemetry.verificationStatus,
+                aiSummaryJson: JSON.stringify(scannedTelemetry),
+              }
+            : undefined,
         }),
       });
       const data = await res.json();
@@ -280,331 +372,285 @@ export function MatchRoomModal({
   }
 
   const stageLabel =
-    match.stage === 'GROUP'
-      ? `Група ${match.groupName} • Тур ${match.roundNumber}`
-      : match.playoffRound === 'FINAL'
-        ? 'ГРАНД-ФІНАЛ КУБКА'
-        : match.playoffRound === 'THIRD'
-          ? 'Матч за 3-тє місце'
-          : match.playoffRound === 'SF'
-            ? `1/2 фіналу • Матч #${match.matchOrder}`
-            : match.playoffRound === 'QF'
-              ? `1/4 фіналу • Матч #${match.matchOrder}`
-              : `1/8 фіналу • Матч #${match.matchOrder}`;
+    match.stage === 'SWISS'
+      ? `Ліга Чемпіонів Swiss • Тур ${match.roundNumber}`
+      : match.stage === 'GROUP'
+        ? `Група ${match.groupName} • Тур ${match.roundNumber}`
+        : match.playoffRound === 'FINAL'
+          ? `ГРАНД-ФІНАЛ (${match.seriesFormat})`
+          : match.playoffRound === 'THIRD'
+            ? 'Матч за 3-тє місце'
+            : match.playoffRound === 'SF'
+              ? `1/2 фіналу • Матч #${match.matchOrder}`
+              : match.playoffRound === 'QF'
+                ? `1/4 фіналу • Матч #${match.matchOrder}`
+                : `1/8 фіналу • Матч #${match.matchOrder}`;
+
+  const obsOverlayUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/overlay/match/${match.id}`
+      : `/overlay/match/${match.id}`;
 
   return (
     <ModalDialog
       open={Boolean(match)}
       onClose={onClose}
-      title={`VAR-Кімната матчу • ${stageLabel}`}
-      subtitle="Копіюйте EA ID суперника для Online Friendlies, прикріплюйте скріншот EA FC 27 або виносьте суддівський вердикт"
+      title={`AI Auto-VAR Кімната • ${stageLabel}`}
+      subtitle="Скануйте фото фінального свистка через Gemini Vision (xG, володіння, рахунок) або копіюйте OBS-оверлей для стріму"
       maxWidthClass="max-w-2xl"
     >
-      <div className="space-y-5">
-        {/* Status Capsule Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-full bg-white/[0.06] border border-white/[0.12]">
+      <div className="space-y-4">
+        {/* Top Status + OBS Overlay Copy Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-full bg-white/[0.05] border border-white/[0.12]">
           <div className="flex items-center gap-2 text-xs font-bold">
             {match.status === 'COMPLETED' && (
-              <span className="inline-flex items-center gap-1.5 text-pitch">
+              <span className="inline-flex items-center gap-1.5 text-emerald-400">
                 <CheckCircle2 className="w-4 h-4" />
                 Офіційно завершено
               </span>
             )}
             {match.status === 'PENDING_CONFIRM' && (
-              <span className="inline-flex items-center gap-1.5 text-gold">
+              <span className="inline-flex items-center gap-1.5 text-amber-300">
                 <AlertTriangle className="w-4 h-4" />
-                Очікує підтвердження суперника або судді
+                Очікує підтвердження (автозалік через 30 хв)
               </span>
             )}
             {match.status === 'DISPUTED' && (
               <span className="inline-flex items-center gap-1.5 text-[#FF7A5C]">
                 <ShieldAlert className="w-4 h-4" />
-                Спірний матч — розгляд Головного Судді
+                Спір VAR — аналіз AI-Арбітра
               </span>
             )}
             {match.status === 'SCHEDULED' && (
-              <span className="text-slate-300">Очікує проведення гри 1v1</span>
+              <span className="text-slate-300">Матч відкритий до гри 1v1</span>
             )}
           </div>
-          {copiedText && (
-            <span className="text-xs font-mono text-pitch">
-              Скопійовано: {copiedText}
-            </span>
-          )}
+
+          <div className="flex items-center gap-2">
+            {copiedText && (
+              <span className="text-[0.68rem] font-mono text-emerald-300">
+                ✓ {copiedText}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => handleCopy(obsOverlayUrl, 'OBS посилання скопійовано')}
+              className="px-2.5 py-1 rounded-full bg-purple-500/15 hover:bg-purple-500/25 border border-purple-400/35 text-[0.66rem] font-extrabold text-purple-200 inline-flex items-center gap-1 transition-colors"
+              title="Скопіювати прозорий Browser Source оверлей 1920x1080 для OBS / TikTok Live"
+            >
+              <Tv className="w-3 h-3" />
+              <span>OBS Стрім Оверлей</span>
+            </button>
+          </div>
         </div>
 
-        {/* Scoreboard Face-off Card */}
-        <div className="grid grid-cols-1 sm:grid-cols-11 gap-3 items-center p-5 rounded-[24px] bg-[#10121A]/70 border border-white/[0.14]">
-          {/* Player 1 */}
-          <div className="sm:col-span-4 flex flex-col items-center sm:items-start text-center sm:text-left gap-2.5">
+        {/* Face-off Scoreboard */}
+        <div className="grid grid-cols-1 sm:grid-cols-11 gap-3 items-center p-5 rounded-[24px] bg-[#090D1A]/85 border border-white/[0.14]">
+          <div className="sm:col-span-4 flex flex-col items-center sm:items-start text-center sm:text-left gap-2">
             <div className="flex items-center gap-2.5">
-              <ClubCrest club={p1?.club} size="lg" />
+              <ClubCrest
+                club={p1?.club}
+                nickname={p1?.nickname}
+                seedBadge={p1?.playoffSeedLabel}
+                badge={p1?.badge}
+                size="lg"
+              />
               <div>
                 {p1 ? (
                   <Link
                     href={`/players/${encodeURIComponent(p1.nickname)}`}
                     onClick={onClose}
-                    className="font-display font-extrabold text-sm text-white hover:text-pitch transition-colors"
+                    className="font-display font-extrabold text-sm text-white hover:text-amber-300 transition-colors"
                   >
                     {p1.nickname}
                   </Link>
                 ) : (
-                  <div className="font-display font-extrabold text-sm text-white">
-                    Очікується суперник
+                  <div className="font-display font-extrabold text-sm text-slate-400">
+                    Очікується
                   </div>
                 )}
-                <div className="text-xs text-slate-400">
-                  {p1?.club
-                    ? `${p1.club.name} (${p1.club.stars}★)`
-                    : 'Ultimate Team'}
+                <div className="text-[0.68rem] font-mono text-slate-400">
+                  {p1 ? `ELO ${p1.eloRating} • ${p1.platform}` : 'TBA'}
                 </div>
               </div>
             </div>
             {p1 && (
-              <div className="flex flex-wrap gap-1.5 text-[0.68rem] font-mono">
-                <button
-                  type="button"
-                  onClick={() => handleCopy(p1.eaId)}
-                  className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/10 inline-flex items-center gap-1 transition-colors"
-                  title="Скопіювати EA ID"
-                >
-                  <span>EA: {p1.eaId}</span>
-                  <Copy className="w-3 h-3 text-slate-400" />
-                </button>
-                <a
-                  href={`https://t.me/${p1.telegram.replace(/^@/, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-sky-400/15 text-slate-300 hover:text-sky-300 border border-white/[0.07] inline-flex items-center gap-1 transition-colors"
-                >
-                  <span>
-                    {p1.platform} • {p1.telegram}
-                  </span>
-                  <ExternalLink className="w-2.5 h-2.5" />
-                </a>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleCopy(p1.eaId, `EA ID: ${p1.eaId}`)}
+                className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[0.68rem] font-mono text-slate-200 border border-white/10 inline-flex items-center gap-1"
+              >
+                <span>EA: {p1.eaId}</span>
+                <Copy className="w-3 h-3 text-slate-400" />
+              </button>
             )}
           </div>
 
-          {/* Center Score Display */}
-          <div className="sm:col-span-3 flex flex-col items-center justify-center py-2">
+          <div className="sm:col-span-3 flex flex-col items-center justify-center py-1">
             <div className="px-4 py-1.5 rounded-full bg-white/[0.08] border border-white/15 font-display text-2xl sm:text-3xl font-extrabold text-white tabular-nums">
               {match.score1 !== null ? match.score1 : '—'}{' '}
               <span className="text-slate-400">:</span>{' '}
               {match.score2 !== null ? match.score2 : '—'}
             </div>
-            {match.penalties1 !== null && match.penalties2 !== null && (
-              <span className="mt-1.5 px-2.5 py-0.5 rounded-full text-[0.68rem] font-mono bg-amber-400/15 text-gold border border-amber-400/30">
-                пен. {match.penalties1} : {match.penalties2}
+            {match.aiVerificationStatus === 'VERIFIED' && (
+              <span className="mt-1.5 px-2.5 py-0.5 rounded-full text-[0.62rem] font-mono font-bold bg-emerald-400/15 text-emerald-300 border border-emerald-400/30 inline-flex items-center gap-1">
+                <Sparkles className="w-2.5 h-2.5" />
+                <span>
+                  AI VAR {Math.round((match.aiConfidence ?? 0.98) * 100)}%
+                </span>
               </span>
             )}
           </div>
 
-          {/* Player 2 */}
-          <div className="sm:col-span-4 flex flex-col items-center sm:items-end text-center sm:text-right gap-2.5">
+          <div className="sm:col-span-4 flex flex-col items-center sm:items-end text-center sm:text-right gap-2">
             <div className="flex items-center gap-2.5 sm:flex-row-reverse">
-              <ClubCrest club={p2?.club} size="lg" />
+              <ClubCrest
+                club={p2?.club}
+                nickname={p2?.nickname}
+                seedBadge={p2?.playoffSeedLabel}
+                badge={p2?.badge}
+                size="lg"
+              />
               <div>
                 {p2 ? (
                   <Link
                     href={`/players/${encodeURIComponent(p2.nickname)}`}
                     onClick={onClose}
-                    className="font-display font-extrabold text-sm text-white hover:text-pitch transition-colors"
+                    className="font-display font-extrabold text-sm text-white hover:text-amber-300 transition-colors"
                   >
                     {p2.nickname}
                   </Link>
                 ) : (
-                  <div className="font-display font-extrabold text-sm text-white">
-                    Очікується суперник
+                  <div className="font-display font-extrabold text-sm text-slate-400">
+                    Очікується
                   </div>
                 )}
-                <div className="text-xs text-slate-400">
-                  {p2?.club
-                    ? `${p2.club.name} (${p2.club.stars}★)`
-                    : 'Ultimate Team'}
+                <div className="text-[0.68rem] font-mono text-slate-400">
+                  {p2 ? `ELO ${p2.eloRating} • ${p2.platform}` : 'TBA'}
                 </div>
               </div>
             </div>
             {p2 && (
-              <div className="flex flex-wrap justify-end gap-1.5 text-[0.68rem] font-mono">
-                <button
-                  type="button"
-                  onClick={() => handleCopy(p2.eaId)}
-                  className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/10 inline-flex items-center gap-1 transition-colors"
-                  title="Скопіювати EA ID"
-                >
-                  <span>EA: {p2.eaId}</span>
-                  <Copy className="w-3 h-3 text-slate-400" />
-                </button>
-                <a
-                  href={`https://t.me/${p2.telegram.replace(/^@/, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-sky-400/15 text-slate-300 hover:text-sky-300 border border-white/[0.07] inline-flex items-center gap-1 transition-colors"
-                >
-                  <span>
-                    {p2.platform} • {p2.telegram}
-                  </span>
-                  <ExternalLink className="w-2.5 h-2.5" />
-                </a>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleCopy(p2.eaId, `EA ID: ${p2.eaId}`)}
+                className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[0.68rem] font-mono text-slate-200 border border-white/10 inline-flex items-center gap-1"
+              >
+                <span>EA: {p2.eaId}</span>
+                <Copy className="w-3 h-3 text-slate-400" />
+              </button>
             )}
           </div>
         </div>
 
-        {/* Check-in Readiness & Direct Telegram Coordination Panel */}
+        {/* Recorded Series Games & AI Telemetry Pills */}
+        {match.games && match.games.length > 0 && (
+          <div className="p-3.5 rounded-2xl bg-[#070B16] border border-white/10 space-y-2">
+            <div className="text-[0.68rem] font-extrabold uppercase tracking-wider text-slate-400">
+              Телеметрія зіграних ігор серії ({match.seriesFormat})
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {match.games.map((g) => (
+                <div
+                  key={g.id}
+                  className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between text-xs font-mono"
+                >
+                  <span className="text-slate-300">
+                    Гра #{g.gameNumber}:{' '}
+                    <strong className="text-white">
+                      {g.p1Goals}:{g.p2Goals}
+                    </strong>
+                  </span>
+                  {g.p1Xg !== null && g.p2Xg !== null && (
+                    <span className="text-emerald-300 text-[0.68rem]">
+                      xG {g.p1Xg} – {g.p2Xg}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Check-In & Telegram Direct Coordination */}
         {p1 && p2 && (
-          <div className="p-4 rounded-[22px] bg-[#10121A]/75 border border-white/15 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-pitch" />
-                <span>Готовність до матчу (Check-in) та зв&apos;язок у Telegram</span>
+          <div className="p-4 rounded-[22px] bg-[#090D1A]/80 border border-white/12 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-extrabold text-white inline-flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-emerald-400" />
+                <span>Онлайн Check-In та прямий виклик у Telegram</span>
               </span>
-              <span className="text-[0.68rem] font-mono text-slate-400">
-                Регламент очікування суперника: 15 хв
+              <span className="text-[0.68rem] text-slate-400">
+                {p1.nickname}: {formatCheckInTime(match.p1CheckedInAt) || '⏳'} •{' '}
+                {p2.nickname}: {formatCheckInTime(match.p2CheckedInAt) || '⏳'}
               </span>
             </div>
 
-            {/* Two-player Check-in Status Pills */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <div
-                className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 ${
-                  match.p1CheckedInAt
-                    ? 'bg-emerald-400/12 border-emerald-400/35 text-emerald-100'
-                    : 'bg-white/[0.04] border-white/10 text-slate-300'
-                }`}
-              >
-                <span className="font-bold truncate">{p1.nickname}</span>
-                {match.p1CheckedInAt ? (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 text-pitch font-mono text-[0.65rem] font-extrabold shrink-0">
-                    ✓ Готовий ({formatCheckInTime(match.p1CheckedInAt)})
-                  </span>
-                ) : (
-                  <span className="text-[0.68rem] text-slate-400 shrink-0">
-                    ⏳ Очікується чек-ін
-                  </span>
-                )}
-              </div>
-
-              <div
-                className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 ${
-                  match.p2CheckedInAt
-                    ? 'bg-emerald-400/12 border-emerald-400/35 text-emerald-100'
-                    : 'bg-white/[0.04] border-white/10 text-slate-300'
-                }`}
-              >
-                <span className="font-bold truncate">{p2.nickname}</span>
-                {match.p2CheckedInAt ? (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 text-pitch font-mono text-[0.65rem] font-extrabold shrink-0">
-                    ✓ Готовий ({formatCheckInTime(match.p2CheckedInAt)})
-                  </span>
-                ) : (
-                  <span className="text-[0.68rem] text-slate-400 shrink-0">
-                    ⏳ Очікується чек-ін
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Participant Check-in Button + Direct Telegram Chat Links */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
               {isParticipant && match.status !== 'COMPLETED' && !myCheckedInAt && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={handleCheckIn}
-                  className="px-4 py-2 rounded-full bg-pitch text-[#09090B] hover:brightness-110 text-xs font-extrabold inline-flex items-center gap-1.5 transition-all shadow-sm"
+                  className="px-4 py-2 rounded-full bg-emerald-400 text-[#050811] hover:brightness-110 text-xs font-extrabold inline-flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Підтвердити готовність: Я на місці</span>
+                  <span>Я біля консолі (Check-In)</span>
                 </button>
               )}
 
-              {opponent ? (
+              {opponent && (
                 <a
                   href={`https://t.me/${opponent.telegram.replace(/^@/, '')}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-4 py-2 rounded-full bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-xs font-extrabold text-sky-300 inline-flex items-center gap-1.5 transition-colors"
+                  className="px-4 py-2 rounded-full bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-xs font-extrabold text-sky-300 inline-flex items-center gap-1.5"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>
-                    Написати супернику в Telegram ({opponent.telegram}) ↗
-                  </span>
+                  <span>Telegram {opponent.telegram}</span>
+                  <ExternalLink className="w-3 h-3" />
                 </a>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={`https://t.me/${p1.telegram.replace(/^@/, '')}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-full bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/30 text-[0.7rem] font-bold text-sky-300 inline-flex items-center gap-1 transition-colors"
-                  >
-                    <span>Telegram {p1.nickname}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                  <a
-                    href={`https://t.me/${p2.telegram.replace(/^@/, '')}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-full bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/30 text-[0.7rem] font-bold text-sky-300 inline-flex items-center gap-1 transition-colors"
-                  >
-                    <span>Telegram {p2.nickname}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
               )}
+            </div>
+          </div>
+        )}
 
+        {/* AI Arbiter Verdict Card (Gemini 4 Argon) */}
+        {(match.status === 'DISPUTED' || aiVerdict) && (
+          <div className="p-4 rounded-[22px] bg-gradient-to-br from-[#191326] to-[#0B1020] border border-amber-400/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1.5">
+                <Bot className="w-4 h-4" />
+                <span>Вердикт Головного AI-Арбітра VAR (Gemini 4)</span>
+              </span>
               <button
                 type="button"
-                onClick={() =>
-                  handleCopy(
-                    `⚽ БУНКЕР UA • ${stageLabel}: ${p1.nickname} (${p1.club?.name ?? 'UT'}, EA ID: ${p1.eaId}) vs ${p2.nickname} (${p2.club?.name ?? 'UT'}, EA ID: ${p2.eaId}). Готовий зіграти в Online Friendlies!`
-                  )
-                }
-                className="px-3.5 py-2 rounded-full bg-white/[0.08] hover:bg-white hover:text-[#09090B] text-xs font-bold text-white inline-flex items-center gap-1.5 transition-colors ml-auto"
+                disabled={verdictBusy}
+                onClick={handleRequestAiVerdict}
+                className="px-3 py-1 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-[0.68rem] font-extrabold text-amber-200"
               >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Скопіювати текст виклику</span>
+                {verdictBusy
+                  ? 'Аналіз регламенту...'
+                  : aiVerdict
+                    ? 'Оновити аналіз AI'
+                    : '🤖 Згенерувати вердикт AI'}
               </button>
             </div>
-          </div>
-        )}
-
-        {/* Dispute Reason Alert */}
-        {match.disputeReason && (
-          <div className="p-4 rounded-[20px] bg-[#FF5C39]/10 border border-[#FF5C39]/30 space-y-1.5">
-            <div className="text-xs font-extrabold text-[#FF7A5C] flex items-center gap-1.5">
-              <ShieldAlert className="w-4 h-4" />
-              <span>Звернення гравця до VAR-арбітражу:</span>
-            </div>
-            <p className="text-xs text-slate-200 leading-relaxed">
-              «{match.disputeReason}»
-            </p>
-          </div>
-        )}
-
-        {/* Admin Note if present */}
-        {match.adminNote && (
-          <div className="p-3.5 rounded-[20px] bg-amber-400/10 border border-amber-400/30 text-xs text-amber-100">
-            <strong>Вердикт судді:</strong> {match.adminNote}
-          </div>
-        )}
-
-        {/* Attached Proof Screenshot */}
-        {proofUrl && (
-          <div className="space-y-2">
-            <div className="text-xs font-semibold text-slate-300">
-              Скріншот підсумкового екрана EA SPORTS FC 27:
-            </div>
-            <div className="rounded-[20px] overflow-hidden border border-white/15 bg-[#09090C]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={proofUrl}
-                alt="Скріншот результату матчу"
-                className="w-full max-h-60 object-contain"
-              />
-            </div>
+            {match.disputeReason && (
+              <div className="text-xs text-rose-200/90">
+                <strong>Скарга гравця:</strong> «{match.disputeReason}»
+              </div>
+            )}
+            {aiVerdict && (
+              <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-1 text-xs">
+                <div className="font-extrabold text-white">
+                  ⚖️ {aiVerdict.officialVerdictUk}
+                </div>
+                <p className="text-slate-300 leading-relaxed">
+                  {aiVerdict.reasoningUk}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -614,161 +660,200 @@ export function MatchRoomModal({
           </div>
         )}
 
-        {/* Quick Confirm Button for Opponent or Referee */}
+        {/* 1-Click Confirm Banner for Opponent or Referee */}
         {(canOpponentConfirm || (isAdmin && match.status === 'DISPUTED')) && (
-          <div className="p-4 rounded-[22px] bg-emerald-400/10 border border-emerald-400/30 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="p-4 rounded-[22px] bg-emerald-400/12 border border-emerald-400/35 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-xs text-slate-100">
-              Затвердити рахунок{' '}
-              <strong className="font-mono text-sm text-white tabular-nums">
+              Підтвердити поданий рахунок{' '}
+              <strong className="font-mono text-sm text-white">
                 {match.score1} : {match.score2}
-              </strong>{' '}
-              як офіційний підсумок матчу?
+              </strong>
+              ?
             </div>
             <button
               type="button"
               disabled={busy}
               onClick={handleConfirm}
-              className="px-5 py-2.5 rounded-full text-xs font-extrabold bg-white text-[#09090B] hover:bg-neutral-200 shrink-0 transition-all"
+              className="px-5 py-2.5 rounded-full text-xs font-extrabold bg-emerald-400 text-[#050811] hover:brightness-110 shrink-0"
             >
-              Підтвердити {match.score1}:{match.score2} ✓
+              ✅ Підтвердити {match.score1}:{match.score2}
             </button>
           </div>
         )}
 
-        {/* Score Submission / Referee Edit Form */}
-        {canEdit && (match.status !== 'COMPLETED' || isAdmin) ? (
+        {/* AI Auto-VAR Photo Scanner + Score Form */}
+        {canEdit && (match.status !== 'COMPLETED' || isAdmin) && (
           <form
             onSubmit={handleSubmitScore}
             className="space-y-4 pt-3 border-t border-white/[0.08]"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
-                {isAdmin ? (
-                  <>
-                    <Scale className="w-4 h-4 text-gold" />
-                    <span>Вердикт Головного Судді (миттєва фіксація)</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4 text-pitch" />
-                    <span>Внесення результату матчу</span>
-                  </>
-                )}
-              </span>
-            </div>
+            {/* AI Vision Dropzone */}
+            <label className="block p-4 rounded-[22px] border border-dashed border-emerald-400/45 bg-emerald-400/[0.06] hover:bg-emerald-400/[0.12] transition-colors cursor-pointer text-center space-y-1.5">
+              <div className="inline-flex items-center gap-2 text-xs font-extrabold text-emerald-300">
+                <Camera className="w-4 h-4" />
+                <span>
+                  {scanningAi
+                    ? 'Gemini 3.8 Flash сканує табло, xG та володіння...'
+                    : '📸 Скинути фото ТБ / скріншот у AI Auto-VAR (автозаповнення рахунку і xG)'}
+                </span>
+              </div>
+              <div className="text-[0.68rem] text-slate-400">
+                Анти-чіт перевірка SHA-256 + автоматичне зчитування статистики матчу
+              </div>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={scanningAi}
+                onChange={handleAiScanFile}
+                className="hidden"
+              />
+            </label>
+
+            {scannedTelemetry && (
+              <div className="p-3.5 rounded-2xl bg-emerald-400/10 border border-emerald-400/30 space-y-2 text-xs">
+                <div className="flex items-center justify-between font-bold text-emerald-200">
+                  <span>
+                    ✨ Розпізнано ({Math.round(scannedTelemetry.confidence * 100)}%
+                    достовірність)
+                  </span>
+                  <span className="font-mono text-[0.68rem]">
+                    xG: {scannedTelemetry.p1Xg ?? '—'} vs{' '}
+                    {scannedTelemetry.p2Xg ?? '—'} • Удари:{' '}
+                    {scannedTelemetry.p1Shots ?? '—'}/
+                    {scannedTelemetry.p2Shots ?? '—'}
+                  </span>
+                </div>
+                <div className="text-[0.7rem] text-slate-300">
+                  {scannedTelemetry.summaryUk}
+                </div>
+              </div>
+            )}
+
+            {proofUrl && (
+              <div className="rounded-2xl overflow-hidden border border-white/15 bg-black/50">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={proofUrl}
+                  alt="Фото-доказ матчу"
+                  className="w-full max-h-48 object-contain"
+                />
+              </div>
+            )}
+
+            {maxGamesInSeries > 1 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-300">
+                  Номер гри у серії ({match.seriesFormat}):
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {Array.from({ length: maxGamesInSeries }, (_, i) => i + 1).map(
+                    (gn) => (
+                      <button
+                        key={gn}
+                        type="button"
+                        onClick={() => setGameNumber(gn)}
+                        className={`px-3 py-1 rounded-full text-xs font-mono font-extrabold border ${
+                          gameNumber === gn
+                            ? 'bg-amber-400 text-[#050811] border-amber-300'
+                            : 'bg-white/[0.05] text-slate-300 border-white/10'
+                        }`}
+                      >
+                        Гра #{gn}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label
+                  htmlFor="match-score-1"
+                  className="block text-xs font-semibold text-slate-300 mb-1"
+                >
                   Голи {p1?.nickname}
                 </label>
                 <input
+                  id="match-score-1"
                   type="number"
                   min={0}
                   max={30}
                   required
                   value={score1}
                   onChange={(e) => setScore1(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-2xl bg-[#09090C] border border-white/15 font-mono text-lg font-extrabold text-center text-white focus:outline-none focus:border-white/50 tabular-nums"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#080B14] border border-white/15 font-mono text-lg font-extrabold text-center text-white focus:outline-none focus:border-amber-300 tabular-nums"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label
+                  htmlFor="match-score-2"
+                  className="block text-xs font-semibold text-slate-300 mb-1"
+                >
                   Голи {p2?.nickname}
                 </label>
                 <input
+                  id="match-score-2"
                   type="number"
                   min={0}
                   max={30}
                   required
                   value={score2}
                   onChange={(e) => setScore2(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-2xl bg-[#09090C] border border-white/15 font-mono text-lg font-extrabold text-center text-white focus:outline-none focus:border-white/50 tabular-nums"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#080B14] border border-white/15 font-mono text-lg font-extrabold text-center text-white focus:outline-none focus:border-amber-300 tabular-nums"
                 />
               </div>
             </div>
 
             {isPlayoffDraw && (
-              <div className="p-4 rounded-[20px] bg-amber-400/10 border border-amber-400/30 space-y-2.5">
-                <div className="text-xs font-semibold text-gold">
-                  Нічия у Плей-офф — вкажіть рахунок серії пенальті:
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <input
-                    type="number"
-                    min={0}
-                    max={25}
-                    required
-                    placeholder={`Пенальті ${p1?.nickname}`}
-                    value={pen1}
-                    onChange={(e) => setPen1(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#09090C] border border-amber-400/40 font-mono text-sm text-center text-white"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={25}
-                    required
-                    placeholder={`Пенальті ${p2?.nickname}`}
-                    value={pen2}
-                    onChange={(e) => setPen2(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-2xl bg-[#09090C] border border-amber-400/40 font-mono text-sm text-center text-white"
-                  />
-                </div>
+              <div className="p-3.5 rounded-2xl bg-amber-400/10 border border-amber-400/30 grid grid-cols-2 gap-3">
+                <input
+                  aria-label={`Пенальті ${p1?.nickname}`}
+                  type="number"
+                  min={0}
+                  max={25}
+                  required
+                  placeholder={`Пенальті ${p1?.nickname}`}
+                  value={pen1}
+                  onChange={(e) => setPen1(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#080B14] border border-amber-400/40 font-mono text-sm text-center text-white"
+                />
+                <input
+                  aria-label={`Пенальті ${p2?.nickname}`}
+                  type="number"
+                  min={0}
+                  max={25}
+                  required
+                  placeholder={`Пенальті ${p2?.nickname}`}
+                  value={pen2}
+                  onChange={(e) => setPen2(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#080B14] border border-amber-400/40 font-mono text-sm text-center text-white"
+                />
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-dashed border-white/20 text-xs font-bold text-slate-200 cursor-pointer transition-colors">
-                <ImagePlus className="w-4 h-4 text-pitch" />
-                <span>
-                  {proofUrl
-                    ? 'Замінити скріншот матчу'
-                    : 'Додати скріншот рахунку'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
-
-              {isAdmin && (
-                <input
-                  type="text"
-                  value={adminNote}
-                  onChange={(e) => setAdminNote(e.target.value)}
-                  placeholder="Коментар арбітра (необов'язково)"
-                  className="px-4 py-2.5 rounded-full bg-[#09090C] border border-white/15 text-xs text-white focus:outline-none focus:border-white/40"
-                />
-              )}
-            </div>
-
             {isAdmin && p1 && p2 && (
-              <div className="p-3.5 rounded-[20px] bg-amber-400/10 border border-amber-400/30 space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-amber-400/10 border border-amber-400/30 space-y-2">
                 <div className="text-xs font-extrabold text-gold flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>
-                    Швидке рішення Судді: Технічна перемога (ТП 3:0 за неявку)
-                  </span>
+                  <Scale className="w-3.5 h-3.5" />
+                  <span>Швидке рішення Арбітра (ТП 3:0):</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => handleTechnicalWin(1)}
-                    className="py-2 px-3 rounded-full bg-white/[0.08] hover:bg-amber-400 hover:text-[#09090B] border border-amber-400/35 text-xs font-extrabold text-white transition-all truncate"
+                    className="py-2 px-3 rounded-full bg-white/[0.08] hover:bg-amber-400 hover:text-[#050811] text-xs font-extrabold text-white transition-all truncate"
                   >
-                    ⚡ ТП 3:0 → {p1.nickname}
+                    <Zap className="w-3 h-3 inline mr-1" /> ТП 3:0 → {p1.nickname}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => handleTechnicalWin(2)}
-                    className="py-2 px-3 rounded-full bg-white/[0.08] hover:bg-amber-400 hover:text-[#09090B] border border-amber-400/35 text-xs font-extrabold text-white transition-all truncate"
+                    className="py-2 px-3 rounded-full bg-white/[0.08] hover:bg-amber-400 hover:text-[#050811] text-xs font-extrabold text-white transition-all truncate"
                   >
-                    ⚡ ТП 3:0 → {p2.nickname}
+                    <Zap className="w-3 h-3 inline mr-1" /> ТП 3:0 → {p2.nickname}
                   </button>
                 </div>
               </div>
@@ -777,60 +862,55 @@ export function MatchRoomModal({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <button
                 type="submit"
-                disabled={busy}
-                className="flex-1 py-3.5 px-6 rounded-full text-xs font-extrabold bg-white text-[#09090B] hover:bg-neutral-200 transition-all shadow-[0_12px_28px_rgba(255,255,255,0.14)]"
+                disabled={busy || scanningAi}
+                className="flex-1 py-3 px-6 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] hover:brightness-110 transition-all shadow-lg"
               >
                 {busy
                   ? 'Збереження...'
                   : isAdmin
                     ? 'Затвердити офіційний рахунок'
-                    : 'Надіслати рахунок та скріншот'}
+                    : 'Відправити результат матчу'}
               </button>
 
               {!isAdmin && match.status !== 'DISPUTED' && (
                 <button
                   type="button"
                   onClick={() => setShowDisputeForm((v) => !v)}
-                  className="px-5 py-3.5 rounded-full text-xs font-bold bg-[#FF5C39]/15 hover:bg-[#FF5C39]/25 text-[#FF7A5C] border border-[#FF5C39]/35 transition-colors"
+                  className="px-4 py-3 rounded-full text-xs font-bold bg-[#FF5C39]/15 hover:bg-[#FF5C39]/25 text-[#FF7A5C] border border-[#FF5C39]/35"
                 >
-                  Викликати VAR-Суддю
+                  Спір VAR
                 </button>
               )}
             </div>
           </form>
-        ) : (
-          !isAdmin &&
-          !isParticipant && (
-            <div className="p-4 rounded-[22px] bg-[#14141B] border border-white/[0.09] text-xs text-slate-300 text-center">
-              Вносити рахунок, підтверджувати готовність (Check-in) або подавати
-              апеляцію можуть лише учасники цього матчу та Головний Суддя.
-            </div>
-          )
         )}
 
-        {/* Dispute Submission Box */}
         {showDisputeForm && (
           <form
             onSubmit={handleDispute}
-            className="p-4 rounded-[22px] bg-[#FF5C39]/10 border border-[#FF5C39]/35 space-y-3"
+            className="p-4 rounded-2xl bg-[#FF5C39]/10 border border-[#FF5C39]/35 space-y-3"
           >
-            <div className="text-xs font-extrabold text-[#FF7A5C]">
-              Подача протесту Головному Судді БУНКЕР UA
-            </div>
+            <label
+              htmlFor="dispute-reason-txt"
+              className="block text-xs font-extrabold text-[#FF7A5C]"
+            >
+              Опишіть обставини (наприклад: розрив на 62 хв за рахунку 2:1)
+            </label>
             <textarea
+              id="dispute-reason-txt"
+              rows={3}
               required
-              rows={2}
               value={disputeReason}
               onChange={(e) => setDisputeReason(e.target.value)}
-              placeholder="Опишіть ситуацію (невірний рахунок, дисконнект, порушення правил складу)..."
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#09090C] border border-[#FF5C39]/40 text-xs text-white focus:outline-none"
+              placeholder="Деталі для AI-Арбітра Gemini 4 та Головного Судді..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#080B14] border border-white/15 text-xs text-white focus:outline-none"
             />
             <button
               type="submit"
               disabled={busy}
-              className="px-5 py-2.5 rounded-full text-xs font-extrabold bg-[#FF5C39] text-white hover:brightness-110 transition-all"
+              className="px-5 py-2.5 rounded-full text-xs font-extrabold bg-[#FF5C39] text-white"
             >
-              Відправити матч в Арбітраж
+              Передати у VAR-Арбітраж
             </button>
           </form>
         )}

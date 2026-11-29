@@ -1,34 +1,73 @@
 import { cookies } from 'next/headers';
 import { getDb } from './db';
 import { signSessionToken, verifySessionToken } from './crypto-utils';
-import type { PlatformType, User, UserRole } from './types';
+import type { PlatformType, User, UserBadge, UserRole } from './types';
 
-export const SESSION_COOKIE_NAME = 'cyberliga_ua_session';
+export const SESSION_COOKIE_NAME = 'bunker_arena_v2_session';
 
-export function mapUserRow(row: Record<string, unknown>): User {
+export function isPrivilegedRole(role?: UserRole | null): boolean {
+  return role === 'ADMIN' || role === 'OWNER' || role === 'REFEREE';
+}
+
+export function mapUserRow(
+  row: Record<string, unknown>,
+  readyMap?: Map<string, string>
+): User {
+  const id = String(row.id);
+  const readyExp = readyMap?.get(id) ?? null;
   return {
-    id: String(row.id),
+    id,
     nickname: String(row.nickname),
-    fullName: String(row.full_name),
-    email: String(row.email),
-    city: String(row.city),
-    platform: String(row.platform) as PlatformType,
-    eaId: String(row.ea_id),
-    telegram: String(row.telegram),
-    role: String(row.role) as UserRole,
-    seasonPoints: Number(row.season_points),
-    wins: Number(row.wins),
-    draws: Number(row.draws),
-    losses: Number(row.losses),
-    goalsFor: Number(row.goals_for),
-    goalsAgainst: Number(row.goals_against),
-    tournamentsWon: Number(row.tournaments_won),
-    qualifiedAnnual: Boolean(Number(row.qualified_annual)),
-    avatarColor: String(row.avatar_color),
+    fullName: String(row.full_name || ''),
+    email: row.email ? String(row.email) : '',
+    telegramId:
+      row.telegram_id !== null && row.telegram_id !== undefined
+        ? Number(row.telegram_id)
+        : null,
+    telegramUsername: row.telegram_username
+      ? String(row.telegram_username)
+      : '',
+    city: String(row.city || 'Київ'),
+    platform: (String(row.platform || 'PS5') as PlatformType) || 'PS5',
+    eaId: String(row.ea_id || ''),
+    telegram: String(row.telegram || ''),
+    role: String(row.role || 'PLAYER') as UserRole,
+    badge: String(row.badge || 'NONE') as UserBadge,
+    eloRating: Number(row.elo_rating ?? 1200),
+    seasonPoints: Number(row.season_points ?? 0),
+    wins: Number(row.wins ?? 0),
+    draws: Number(row.draws ?? 0),
+    losses: Number(row.losses ?? 0),
+    goalsFor: Number(row.goals_for ?? 0),
+    goalsAgainst: Number(row.goals_against ?? 0),
+    tournamentsWon: Number(row.tournaments_won ?? 0),
+    qualifiedAnnual: Boolean(Number(row.qualified_annual ?? 0)),
+    telemetryGames: Number(row.telemetry_games ?? 0),
+    avgXg: Number(row.avg_xg ?? 0),
+    avgPossession: Number(row.avg_possession ?? 50),
+    avgPassAcc: Number(row.avg_pass_acc ?? 84),
+    totalDonatedKopiyky: Number(row.total_donated_kopiyky ?? 0),
+    onboardingDone: Boolean(Number(row.onboarding_done ?? 1)),
+    isReadyNow: Boolean(readyExp),
+    readyExpiresAt: readyExp,
+    avatarColor: String(row.avatar_color || '#00F59B'),
     avatarUrl: row.avatar_url ? String(row.avatar_url) : '',
     payoutCard: row.payout_card ? String(row.payout_card) : '',
     createdAt: String(row.created_at),
   };
+}
+
+export function getActiveReadyMap(): Map<string, string> {
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+  const rows = db
+    .prepare('SELECT user_id, expires_at FROM ready_queue WHERE expires_at > ?')
+    .all(nowIso);
+  const map = new Map<string, string>();
+  for (const r of rows) {
+    map.set(String(r.user_id), String(r.expires_at));
+  }
+  return map;
 }
 
 export async function getCurrentUser(): Promise<User | null> {
@@ -38,11 +77,10 @@ export async function getCurrentUser(): Promise<User | null> {
   if (!userId) return null;
 
   const db = getDb();
-  const row = db
-    .prepare('SELECT * FROM users WHERE id = ?')
-    .get(userId);
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (!row) return null;
-  return mapUserRow(row);
+  const readyMap = getActiveReadyMap();
+  return mapUserRow(row, readyMap);
 }
 
 export async function setSessionCookie(userId: string) {
@@ -61,4 +99,3 @@ export async function clearSessionCookie() {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
-

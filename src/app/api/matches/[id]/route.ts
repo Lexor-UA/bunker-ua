@@ -1,14 +1,28 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/session';
+import { getCurrentUser, isPrivilegedRole } from '@/lib/session';
 import {
   awardTechnicalWin,
   checkInMatch,
   confirmPendingMatch,
   disputeMatch,
+  getMatchById,
   submitMatchResult,
+  type SubmitTelemetryInput,
 } from '@/lib/tournament-engine';
 
 export const runtime = 'nodejs';
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const match = getMatchById(id);
+  if (!match) {
+    return NextResponse.json({ error: 'Матч не знайдено.' }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, match });
+}
 
 export async function POST(
   req: Request,
@@ -43,6 +57,12 @@ export async function POST(
           ? Number(body.penalties2)
           : null;
 
+      const gameNumber = body.gameNumber ? Number(body.gameNumber) : 1;
+      const telemetry: SubmitTelemetryInput | undefined =
+        body.telemetry && typeof body.telemetry === 'object'
+          ? (body.telemetry as SubmitTelemetryInput)
+          : undefined;
+
       submitMatchResult({
         matchId: id,
         actor: user,
@@ -50,17 +70,22 @@ export async function POST(
         score2,
         penalties1,
         penalties2,
+        gameNumber,
         proofImageUrl: body.proofImageUrl ? String(body.proofImageUrl) : null,
         adminNote: body.adminNote ? String(body.adminNote) : null,
-        instantConfirm: Boolean(body.instantConfirm) && user.role === 'ADMIN',
+        instantConfirm:
+          Boolean(body.instantConfirm) && isPrivilegedRole(user.role),
+        telemetry,
       });
 
-      return NextResponse.json({ ok: true });
+      const updated = getMatchById(id);
+      return NextResponse.json({ ok: true, match: updated });
     }
 
     if (action === 'confirm_score') {
       confirmPendingMatch(id, user);
-      return NextResponse.json({ ok: true });
+      const updated = getMatchById(id);
+      return NextResponse.json({ ok: true, match: updated });
     }
 
     if (action === 'dispute') {
@@ -72,12 +97,14 @@ export async function POST(
           ? String(body.disputeImageUrl)
           : null,
       });
-      return NextResponse.json({ ok: true });
+      const updated = getMatchById(id);
+      return NextResponse.json({ ok: true, match: updated });
     }
 
     if (action === 'check_in') {
       checkInMatch(id, user);
-      return NextResponse.json({ ok: true });
+      const updated = getMatchById(id);
+      return NextResponse.json({ ok: true, match: updated });
     }
 
     if (action === 'technical_win') {
@@ -88,14 +115,17 @@ export async function POST(
         actor: user,
         reason: body.reason ? String(body.reason) : undefined,
       });
-      return NextResponse.json({ ok: true });
+      const updated = getMatchById(id);
+      return NextResponse.json({ ok: true, match: updated });
     }
 
-    return NextResponse.json({ error: 'Невідома дія матчу.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Невідома дія матчу.' },
+      { status: 400 }
+    );
   } catch (err) {
     const msg =
       err instanceof Error ? err.message : 'Помилка оновлення матчу';
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 }
-

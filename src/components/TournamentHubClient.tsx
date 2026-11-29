@@ -41,6 +41,7 @@ import type {
   Tournament,
   User,
 } from '@/lib/types';
+import { getTournamentKeyArt } from '@/lib/visual-assets';
 import { ClubCrest } from './ClubCrest';
 import { DrawCeremonyModal } from './DrawCeremonyModal';
 import {
@@ -80,9 +81,11 @@ export function TournamentHubClient({
         : 'participants';
 
   const [activeTab, setActiveTab] = useState<
-    'playoff' | 'groups' | 'participants' | 'prizes'
+    'playoff' | 'pickem' | 'groups' | 'participants' | 'prizes'
   >(defaultTab);
   const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
+  const [userPicks, setUserPicks] = useState<Record<string, string>>({});
+  const [pickemSaving, setPickemSaving] = useState(false);
   const [ceremonyOpen, setCeremonyOpen] = useState(false);
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -98,7 +101,7 @@ export function TournamentHubClient({
   const [editSubtitle, setEditSubtitle] = useState(tournament.subtitle);
   const [editPrizePool, setEditPrizePool] = useState(tournament.prizePoolUah);
   const [editEntryFee, setEditEntryFee] = useState(tournament.entryFeeUah);
-  const [editMaxPlayers, setEditMaxPlayers] = useState<8 | 16 | 32>(
+  const [editMaxPlayers, setEditMaxPlayers] = useState<number>(
     tournament.maxPlayers
   );
   const [editMonthLabel, setEditMonthLabel] = useState(tournament.monthLabel);
@@ -106,7 +109,11 @@ export function TournamentHubClient({
   const [editRulesNote, setEditRulesNote] = useState(tournament.rulesNote);
 
   const isAnnual = tournament.cupType === 'ANNUAL';
-  const isAdmin = currentUser?.role === 'ADMIN';
+  const isAdmin =
+    currentUser?.role === 'ADMIN' ||
+    currentUser?.role === 'OWNER' ||
+    currentUser?.role === 'REFEREE';
+  const keyArtUrl = getTournamentKeyArt(tournament);
   const isRegistered = Boolean(
     currentUser && participants.some((p) => p.userId === currentUser.id)
   );
@@ -135,8 +142,43 @@ export function TournamentHubClient({
   }, [matches, selectedMatch]);
 
   const groupLetters = Object.keys(standings).sort();
-  const groupMatches = matches.filter((m) => m.stage === 'GROUP');
+  const groupMatches = matches.filter(
+    (m) => m.stage === 'GROUP' || m.stage === 'SWISS'
+  );
   const playoffMatches = matches.filter((m) => m.stage === 'PLAYOFF');
+
+  useEffect(() => {
+    if (playoffMatches.length === 0) return;
+    fetch(`/api/pickem/${tournament.id}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.userPicks) setUserPicks(d.userPicks);
+      })
+      .catch(() => {});
+  }, [tournament.id, playoffMatches.length]);
+
+  async function handleSavePickem() {
+    setPickemSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/pickem/${tournament.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ picks: userPicks }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: data.error || 'Помилка збереження' });
+        return;
+      }
+      setFeedback({
+        type: 'ok',
+        text: `🔮 Ваш прогноз Оракула збережено! Нараховано балів: ${data.pointsEarned ?? 0}`,
+      });
+    } finally {
+      setPickemSaving(false);
+    }
+  }
   const finalMatch = playoffMatches.find((m) => m.playoffRound === 'FINAL');
   const hasDrawnClubsOrGroups = participants.some(
     (p) => Boolean(p.club) || Boolean(p.groupName)
@@ -211,15 +253,19 @@ export function TournamentHubClient({
           isAnnual ? 'glass-panel-gold' : 'glass-panel-emerald'
         }`}
       >
-        {/* Clean Vector Tactical Pitch Backdrop */}
+        {/* Cinematic BUNKER 1v1 Key-Art Photo Backdrop */}
         <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute inset-0 opacity-45">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={keyArtUrl}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 h-full w-full object-cover opacity-35"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#050811]/95 via-[#050811]/80 to-[#050811]/65" />
+          <div className="absolute inset-0 opacity-25">
             <TacticalPitchArt accent={isAnnual ? 'gold' : 'emerald'} />
           </div>
-          <div
-            aria-hidden="true"
-            className="absolute -top-24 right-20 w-96 h-56 rounded-full opacity-25 blur-3xl diia-iridescent-bg"
-          />
         </div>
 
         <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -544,18 +590,24 @@ export function TournamentHubClient({
                 tournament.status === 'GROUP_STAGE') && (
                 <button
                   type="button"
-                  disabled={busyAction !== null || participants.length < 8}
+                  disabled={busyAction !== null || participants.length < 4}
                   onClick={() =>
                     runAction(
                       'group_draw',
-                      'Кошики посіву розподілено по групах, розклад матчів створено!',
-                      true
+                      tournament.format === 'UCL_SWISS'
+                        ? 'Згенеровано пари туру Ліги Чемпіонів Swiss!'
+                        : 'Кошики посіву розподілено по групах, розклад матчів створено!',
+                      tournament.format !== 'UCL_SWISS'
                     )
                   }
                   className="px-4 py-2 rounded-full text-xs font-extrabold bg-sky-400/15 hover:bg-sky-400/25 text-sky-300 border border-sky-400/35 inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Жеребкування Груп</span>
+                  <span>
+                    {tournament.format === 'UCL_SWISS'
+                      ? 'Наступний тур Swiss'
+                      : 'Жеребкування Груп'}
+                  </span>
                 </button>
               )}
 
@@ -664,44 +716,63 @@ export function TournamentHubClient({
         </section>
       )}
 
-      {/* 3. NAVIGATION TABS — Monobank / Дія Segmented Capsule */}
-      <div className="inline-flex flex-wrap items-center gap-1 p-1.5 rounded-full bg-[#10121A]/75 border border-white/[0.14]">
+      {/* 3. NAVIGATION TABS — Monobank / Дія Segmented Capsule (Horizontal swipeable on mobile) */}
+      <div className="flex sm:inline-flex items-center gap-1 p-1.5 rounded-2xl sm:rounded-full bg-[#10121A]/85 border border-white/[0.14] overflow-x-auto no-scrollbar max-w-full">
         <button
           type="button"
           onClick={() => setActiveTab('playoff')}
-          className={`px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
+          className={`shrink-0 px-3.5 sm:px-4 py-2 rounded-xl sm:rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 sm:gap-2 ${
             activeTab === 'playoff'
               ? 'bg-white text-[#09090B] shadow-sm'
               : 'text-slate-300 hover:text-white hover:bg-white/[0.04]'
           }`}
         >
-          <Swords className="w-4 h-4" />
+          <Swords className="w-4 h-4 shrink-0" />
           <span>Сітка Плей-офф ({playoffMatches.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('groups')}
-          className={`px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
+          className={`shrink-0 px-3.5 sm:px-4 py-2 rounded-xl sm:rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 sm:gap-2 ${
             activeTab === 'groups'
               ? 'bg-white text-[#09090B] shadow-sm'
               : 'text-slate-300 hover:text-white hover:bg-white/[0.04]'
           }`}
         >
-          <Trophy className="w-4 h-4" />
-          <span>Групи & Таблиці ({groupLetters.length})</span>
+          <Trophy className="w-4 h-4 shrink-0" />
+          <span>
+            {tournament.format === 'UCL_SWISS'
+              ? 'Таблиця Swiss ЛЧ'
+              : `Групи & Таблиці (${groupLetters.length})`}
+          </span>
         </button>
+
+        {playoffMatches.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('pickem')}
+            className={`shrink-0 px-3.5 sm:px-4 py-2 rounded-xl sm:rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 sm:gap-2 ${
+              activeTab === 'pickem'
+                ? 'bg-gradient-to-r from-amber-300 to-amber-500 text-[#09090B] shadow-sm'
+                : 'text-amber-300 hover:text-white hover:bg-white/[0.04]'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>🔮 Оракул Pick’em</span>
+          </button>
+        )}
 
         <button
           type="button"
           onClick={() => setActiveTab('participants')}
-          className={`px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
+          className={`shrink-0 px-3.5 sm:px-4 py-2 rounded-xl sm:rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 sm:gap-2 ${
             activeTab === 'participants'
               ? 'bg-white text-[#09090B] shadow-sm'
               : 'text-slate-300 hover:text-white hover:bg-white/[0.04]'
           }`}
         >
-          <Users className="w-4 h-4" />
+          <Users className="w-4 h-4 shrink-0" />
           <span>
             {tournament.gameMode === 'KICKOFF_CLUB_DRAFT'
               ? `Клуби & Учасники (${participants.length}/${tournament.maxPlayers})`
@@ -712,13 +783,13 @@ export function TournamentHubClient({
         <button
           type="button"
           onClick={() => setActiveTab('prizes')}
-          className={`px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
+          className={`shrink-0 px-3.5 sm:px-4 py-2 rounded-xl sm:rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 sm:gap-2 ${
             activeTab === 'prizes'
               ? 'bg-white text-[#09090B] shadow-sm'
               : 'text-slate-300 hover:text-white hover:bg-white/[0.04]'
           }`}
         >
-          <Award className="w-4 h-4" />
+          <Award className="w-4 h-4 shrink-0" />
           <span>Призи & Правила</span>
         </button>
       </div>
@@ -729,6 +800,40 @@ export function TournamentHubClient({
           matches={matches}
           onSelectMatch={(m) => setSelectedMatch(m)}
         />
+      )}
+
+      {/* TAB 1B: PICK'EM PREDICTOR */}
+      {activeTab === 'pickem' && (
+        <div className="space-y-5">
+          <div className="glass-panel rounded-[26px] p-5 border border-amber-400/35 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                🔮 Оракул Арени БУНКЕР • Конкурс Прогнозів Плей-офф
+              </div>
+              <p className="text-xs text-slate-300 mt-1">
+                Клікніть на гравців у незіграних парах Плей-офф нижче, щоб обрати
+                переможців (1/4 = 10 балів, 1/2 = 25 балів, Фінал = 50 балів).
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={pickemSaving}
+              onClick={handleSavePickem}
+              className="px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-xs font-black text-black hover:brightness-110"
+            >
+              {pickemSaving ? 'Збереження...' : 'Зберегти мій прогноз Pick’em'}
+            </button>
+          </div>
+          <PlayoffBracket
+            matches={matches}
+            onSelectMatch={(m) => setSelectedMatch(m)}
+            pickemMode
+            userPicks={userPicks}
+            onPickWinner={(mId, wId) =>
+              setUserPicks((prev) => ({ ...prev, [mId]: wId }))
+            }
+          />
+        </div>
       )}
 
       {/* TAB 2: GROUP STAGE TABLES & FIXTURES */}
