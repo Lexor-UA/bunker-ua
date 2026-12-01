@@ -2249,7 +2249,7 @@ export function buildInstancedPodFleet(
         vCellUv = vec2((aCell.x + safeUv.x) / 8.0, (15.0 - aCell.y + safeUv.y) / 16.0);
         vec4 worldCenter = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float dist = distance(worldCenter.xyz, cameraPosition);
-        vAlpha = (1.0 - aHidden) * smoothstep(5.5, 10.5, dist) * (1.0 - smoothstep(105.0, 132.0, dist));
+        vAlpha = (1.0 - aHidden) * smoothstep(5.5, 10.5, dist) * (1.0 - smoothstep(42.0, 52.0, dist));
         vec4 mvCenter = viewMatrix * worldCenter;
         mvCenter.xy += position.xy;
         gl_Position = projectionMatrix * mvCenter;

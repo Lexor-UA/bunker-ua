@@ -574,7 +574,7 @@ export function MatchRoomModal({
 
         {/* Check-In & Telegram Direct Coordination */}
         {p1 && p2 && (
-          <div className="p-4 rounded-[22px] bg-[#090D1A]/80 border border-white/12 space-y-3">
+          <div className="p-4 rounded-[22px] bg-[#090D1A]/80 border border-white/15 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-extrabold text-white inline-flex items-center gap-1.5">
                 <Clock className="w-4 h-4 text-emerald-400" />
@@ -662,7 +662,7 @@ export function MatchRoomModal({
 
         {/* 1-Click Confirm Banner for Opponent or Referee */}
         {(canOpponentConfirm || (isAdmin && match.status === 'DISPUTED')) && (
-          <div className="p-4 rounded-[22px] bg-emerald-400/12 border border-emerald-400/35 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="p-4 rounded-[22px] bg-emerald-400/15 border border-emerald-400/35 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-xs text-slate-100">
               Підтвердити поданий рахунок{' '}
               <strong className="font-mono text-sm text-white">

@@ -17,7 +17,7 @@ export function Footer() {
         className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-amber-400/50 to-transparent"
       />
 
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 py-12 space-y-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-10 pb-20 md:py-12 space-y-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-md">
             <Link href="/" className="inline-block group">

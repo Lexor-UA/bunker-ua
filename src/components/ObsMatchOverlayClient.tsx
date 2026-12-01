@@ -50,7 +50,7 @@ export function ObsMatchOverlayClient({
     <div className="w-screen h-screen bg-transparent relative overflow-hidden p-8 flex flex-col justify-between pointer-events-none select-none font-sans">
       {/* TOP BROADCAST SCOREBUG (BUNKER TV 1v1) */}
       <div className="flex items-start justify-between gap-6">
-        <div className="flex items-center rounded-2xl overflow-hidden border border-amber-400/45 bg-[#050811]/92 shadow-[0_18px_45px_rgba(0,0,0,0.75)] backdrop-blur-xl">
+        <div className="flex items-center rounded-2xl overflow-hidden border border-amber-400/45 bg-[#050811]/95 shadow-[0_18px_45px_rgba(0,0,0,0.75)] backdrop-blur-xl">
           {/* Brand Crest Block */}
           <div className="px-4 py-2.5 bg-gradient-to-br from-amber-400/25 to-black/60 border-r border-white/10 flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -148,7 +148,7 @@ export function ObsMatchOverlayClient({
         </div>
 
         {/* TOP-RIGHT ZSU MONOBANK LIVE WIDGET */}
-        <div className="rounded-2xl border border-emerald-400/40 bg-[#050811]/92 px-5 py-3 shadow-[0_18px_45px_rgba(0,0,0,0.75)] backdrop-blur-xl min-w-[290px]">
+        <div className="rounded-2xl border border-emerald-400/40 bg-[#050811]/95 px-5 py-3 shadow-[0_18px_45px_rgba(0,0,0,0.75)] backdrop-blur-xl min-w-[290px]">
           <div className="flex items-center justify-between gap-3 text-xs font-extrabold">
             <span className="inline-flex items-center gap-1.5 text-white">
               <UaFlag className="w-4 h-3" />

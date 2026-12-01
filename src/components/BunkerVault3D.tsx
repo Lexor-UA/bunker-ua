@@ -61,7 +61,7 @@ function getPodTierNumber(slot: number): 1 | 2 | 3 | 4 {
 }
 
 const POD_TIER_CAMERAS: Record<0 | 1 | 2 | 3 | 4, { pos: [number, number, number]; look: [number, number, number]; fov: number; label: string }> = {
-  0: { pos: [0, 21.5, 36.5], look: [0, 5.8, -22], fov: 50, label: 'Усі 128 місць' },
+  0: { pos: [0.2, 13.8, -12.2], look: [0, 6.2, -35.0], fov: 56, label: 'Усі 128 місць' },
   1: { pos: [0.2, 5.8, -12.5], look: [0, 2.1, -24.3], fov: 56, label: 'Ярус 1 (#01–24)' },
   2: { pos: [0.2, 8.6, -14.0], look: [0, 4.2, -30.2], fov: 56, label: 'Ярус 2 (#25–52)' },
   3: { pos: [0.2, 11.8, -16.0], look: [0, 6.6, -36.9], fov: 58, label: 'Ярус 3 (#53–88)' },
@@ -82,9 +82,9 @@ const CAMERA_PRESETS: Record<Exclude<CameraPresetId, 'POD_POV'>, CameraPreset> =
     label: 'Дуель 1v1',
   },
   CYBER_PODS: {
-    pos: [0, 21.5, 36.5],
-    look: [0, 5.8, -22],
-    fov: 50,
+    pos: [0.2, 13.8, -12.2],
+    look: [0, 6.2, -35.0],
+    fov: 56,
     label: 'Капсули #01–128',
   },
   ZSU_VIP: {
@@ -435,25 +435,25 @@ export function BunkerVault3D({
                 playsInline
                 className="h-full w-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#04060B] via-[#04060B]/60 to-black/35" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#04060B] via-[#04060B]/35 to-transparent" />
 
-              <div className="absolute inset-x-4 bottom-16 sm:inset-x-6 sm:bottom-24 md:inset-x-12 md:bottom-28 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-end">
-                <div className="lg:col-span-7 space-y-2.5 sm:space-y-4">
-                  <span className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-amber-400/45 bg-black/70 px-3 sm:px-4 py-1 sm:py-1.5 text-[10px] sm:text-xs font-extrabold text-amber-300 backdrop-blur-md">
+              <div className="absolute inset-x-3 bottom-14 sm:inset-x-6 sm:bottom-24 md:inset-x-12 md:bottom-28 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-6 items-end">
+                <div className="lg:col-span-7 space-y-1.5 sm:space-y-4">
+                  <span className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-amber-400/45 bg-[#050811]/90 px-2.5 sm:px-4 py-1 sm:py-1.5 text-[10px] sm:text-xs font-extrabold text-amber-300">
                     <Film className="h-3.5 w-3.5 shrink-0" />
                     <span>BUNKER 1v1 • ПІДЗЕМНА КІБЕР-АРЕНА УКРАЇНИ</span>
                   </span>
-                  <h1 className="font-display text-2xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.05] drop-shadow-2xl">
+                  <h1 className="font-display text-xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.08] drop-shadow-2xl">
                     Онлайн-дуелі <span className="text-amber-300">1 на 1</span> у стилі закритого Кібер-Бункера
                   </h1>
-                  <p className="max-w-2xl text-xs sm:text-base text-slate-200 leading-relaxed">
+                  <p className="hidden sm:block max-w-2xl text-sm sm:text-base text-slate-200 leading-relaxed">
                     Швейцарська система Ліги Чемпіонів та серії BO3, фото-сканер результатів{' '}
                     <strong className="text-emerald-300">Gemini 3.8 Auto-VAR</strong>, живий радар суперників біля консолі та 100% підтримка ЗСУ.
                   </p>
                 </div>
 
                 {featuredMatch && (
-                  <div className="lg:col-span-5 rounded-[22px] sm:rounded-[28px] border border-white/20 bg-[#070B16]/88 p-3.5 sm:p-5 backdrop-blur-2xl shadow-2xl space-y-2.5 sm:space-y-3.5">
+                  <div className="lg:col-span-5 rounded-[20px] sm:rounded-[28px] border border-white/20 bg-[#070B16]/95 p-3 sm:p-5 md:backdrop-blur-2xl shadow-2xl space-y-2 sm:space-y-3.5">
                     <div className="flex items-center justify-between text-[11px] sm:text-xs">
                       <span className="inline-flex items-center gap-1.5 font-extrabold text-[#FF7A5C]">
                         <Radio className="h-3.5 w-3.5 animate-pulse" />
@@ -518,10 +518,10 @@ export function BunkerVault3D({
             </div>
           )}
 
-          {/* TOP SPATIAL HUD BAR (Single compact horizontal row on mobile; zero mobile backdrop-blur over WebGL for 60 FPS on iOS!) */}
+          {/* TOP SPATIAL HUD BAR (Single compact horizontal row on mobile; valid /95 dark glass + zero mobile backdrop-blur!) */}
           <div className="pointer-events-none absolute inset-x-2.5 sm:inset-x-4 top-2.5 sm:top-4 z-20 flex items-center justify-between gap-1.5 sm:gap-3">
             {/* Left: Mode Switcher (crest hidden on mobile to prevent double-logo overlap with Navbar) */}
-            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#050811]/94 md:bg-[#050811]/85 p-1 sm:p-1.5 sm:pr-3 md:backdrop-blur-2xl shadow-xl">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#050811]/95 md:bg-[#050811]/85 p-1 sm:p-1.5 sm:pr-3 md:backdrop-blur-2xl shadow-xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={BUNKER_MEDIA.crestPng}
@@ -576,7 +576,7 @@ export function BunkerVault3D({
                 className={`rounded-full px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold md:backdrop-blur-2xl border transition flex items-center gap-1.5 sm:gap-2 ${
                   isReadyNow
                     ? 'bg-emerald-400 text-[#04100B] border-emerald-300 shadow-[0_0_24px_rgba(16,185,129,0.45)]'
-                    : 'bg-[#050811]/94 md:bg-[#050811]/85 text-white border-white/15 hover:border-emerald-400/50'
+                    : 'bg-[#050811]/95 md:bg-[#050811]/85 text-white border-white/15 hover:border-emerald-400/50'
                 }`}
               >
                 <span
@@ -595,7 +595,7 @@ export function BunkerVault3D({
               <button
                 type="button"
                 onClick={() => setJarModalOpen(true)}
-                className="rounded-full border border-amber-400/40 bg-[#050811]/94 md:bg-[#050811]/88 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold text-white md:backdrop-blur-2xl transition hover:border-amber-300 flex items-center gap-1.5 sm:gap-2 shadow-xl"
+                className="rounded-full border border-amber-400/40 bg-[#050811]/95 md:bg-[#050811]/90 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold text-white md:backdrop-blur-2xl transition hover:border-amber-300 flex items-center gap-1.5 sm:gap-2 shadow-xl"
               >
                 <UaFlag className="h-3 w-4 shrink-0" />
                 <span className="hidden md:inline text-slate-300">Банка ЗСУ:</span>
@@ -608,7 +608,7 @@ export function BunkerVault3D({
 
           {/* CONTEXTUAL FLOATING CARD FOR ZSU TROPHY SHRINE OR AI AUTO-VAR BAY */}
           {viewMode === '3D' && !selectedSlot && cameraPreset === 'ZSU_VIP' && (
-            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-amber-400/40 bg-[#060913]/96 md:bg-[#060913]/92 p-3 sm:p-4 md:backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
+            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-amber-400/40 bg-[#060913]/95 md:bg-[#060913]/90 p-3 sm:p-4 md:backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
               <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
                 🎖️ Броньована Вітрина • Project Ukraine
               </div>
@@ -629,7 +629,7 @@ export function BunkerVault3D({
           )}
 
           {viewMode === '3D' && !selectedSlot && cameraPreset === 'AUTOVAR_BAY' && (
-            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-emerald-400/40 bg-[#060913]/96 md:bg-[#060913]/92 p-3 sm:p-4 md:backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
+            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-emerald-400/40 bg-[#060913]/95 md:bg-[#060913]/90 p-3 sm:p-4 md:backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
               <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-300">
                 🤖 Термінал Арбітражу • Gemini 3.8 + 4
               </div>
@@ -653,7 +653,7 @@ export function BunkerVault3D({
 
           {/* HOVER TOOLTIP OVER 3D CYBER-POD */}
           {viewMode === '3D' && hoveredSlot && !selectedSlot && (
-            <div className="pointer-events-none hidden sm:block absolute left-6 top-20 z-20 rounded-2xl border border-amber-400/40 bg-[#060913]/92 p-3.5 backdrop-blur-xl shadow-2xl max-w-xs">
+            <div className="pointer-events-none hidden sm:block absolute left-6 top-20 z-20 rounded-2xl border border-amber-400/40 bg-[#060913]/95 p-3.5 backdrop-blur-xl shadow-2xl max-w-xs">
               <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">
                 Бойова Кібер-Капсула #{formatPodNumber(hoveredSlot)} • Ярус {getPodTierNumber(hoveredSlot)}
               </div>
@@ -684,7 +684,7 @@ export function BunkerVault3D({
           )}
 
           {viewMode === '3D' && hoveredLandmark && !hoveredSlot && !selectedSlot && (
-            <div className="pointer-events-none hidden sm:block absolute left-6 top-20 z-20 rounded-2xl border border-amber-400/40 bg-[#060913]/92 px-4 py-2.5 backdrop-blur-xl shadow-2xl max-w-sm">
+            <div className="pointer-events-none hidden sm:block absolute left-6 top-20 z-20 rounded-2xl border border-amber-400/40 bg-[#060913]/95 px-4 py-2.5 backdrop-blur-xl shadow-2xl max-w-sm">
               <div className="text-xs font-extrabold text-amber-300">
                 {hoveredLandmark}
               </div>
@@ -693,7 +693,7 @@ export function BunkerVault3D({
 
           {/* SELECTED 1ST-PERSON CYBER-POD POV DRAWER (Compact Bottom Sheet on mobile so 3D monitor & DualSense shine above!) */}
           {viewMode === '3D' && selectedSlot && (
-            <div className="absolute inset-x-2.5 bottom-12 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-30 sm:w-[calc(100%-2rem)] sm:max-w-sm max-h-[48%] sm:max-h-none overflow-y-auto no-scrollbar rounded-[22px] sm:rounded-[28px] border border-amber-400/40 bg-[#060913]/96 md:bg-[#060913]/92 shadow-[0_28px_80px_rgba(0,0,0,0.92)] md:backdrop-blur-2xl">
+            <div className="absolute inset-x-2.5 bottom-12 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-30 sm:w-[calc(100%-2rem)] sm:max-w-sm max-h-[48%] sm:max-h-none overflow-y-auto no-scrollbar rounded-[22px] sm:rounded-[28px] border border-amber-400/40 bg-[#060913]/95 md:bg-[#060913]/90 shadow-[0_28px_80px_rgba(0,0,0,0.92)] md:backdrop-blur-2xl">
               {/* Desktop Cover Photo Header */}
               <div className="hidden sm:block relative h-32 w-full overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -922,7 +922,7 @@ export function BunkerVault3D({
               !selectedSlot &&
               cameraPreset !== 'ZSU_VIP' &&
               cameraPreset !== 'AUTOVAR_BAY' && (
-                <div className="text-[10px] sm:text-[11px] font-medium text-slate-300/95 bg-[#050811]/88 px-3 py-1 rounded-full border border-white/10 md:backdrop-blur-md">
+                <div className="text-[10px] sm:text-[11px] font-medium text-slate-200 bg-[#050811]/90 px-3 py-1 rounded-full border border-white/15 md:backdrop-blur-md">
                   <span className="sm:hidden">Свайп убік — огляд 360° • Тап на капсулу — бронь</span>
                   <span className="hidden sm:inline">
                     Обертайте студію мишкою / пальцем на 360° або клікніть на будь-яку зі 128 Кібер-Капсул (#01–#128)
@@ -931,7 +931,7 @@ export function BunkerVault3D({
               )
             )}
 
-            <div className="pointer-events-auto flex max-w-full items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar rounded-full border border-amber-400/30 bg-[#050811]/96 md:bg-[#050811]/92 p-1 sm:p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] md:backdrop-blur-2xl">
+            <div className="pointer-events-auto flex max-w-full items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar rounded-full border border-amber-400/30 bg-[#050811]/95 md:bg-[#050811]/90 p-1 sm:p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] md:backdrop-blur-2xl">
               {(
                 [
                   { id: 'VAULT_MACRO', label: 'Зал Бункера', shortLabel: 'Зал', icon: Compass },
@@ -1258,7 +1258,7 @@ export function BunkerVault3D({
                 <Link
                   key={p.id}
                   href={`/players/${encodeURIComponent(p.nickname)}`}
-                  className="group relative overflow-hidden rounded-[26px] border border-white/12 bg-[#080C17] p-5 transition-all hover:-translate-y-1 hover:border-amber-400/50 shadow-xl space-y-4"
+                  className="group relative overflow-hidden rounded-[26px] border border-white/15 bg-[#080C17] p-5 transition-all hover:-translate-y-1 hover:border-amber-400/50 shadow-xl space-y-4"
                 >
                   <div className="flex items-center justify-between">
                     <span className="rounded-full bg-amber-400/15 border border-amber-400/35 px-2.5 py-0.5 font-mono text-[11px] font-black text-amber-300">

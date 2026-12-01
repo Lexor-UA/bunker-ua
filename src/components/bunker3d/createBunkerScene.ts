@@ -435,7 +435,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
       powerPreference: 'high-performance',
     });
   } catch {
-    return () => {};
+    return () => { };
   }
   const pixelRatio = Math.min(window.devicePixelRatio || 1, isMobileViewport ? 2 : 1.5);
   renderer.setPixelRatio(pixelRatio);
@@ -449,8 +449,6 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   container.appendChild(renderer.domElement);
 
   const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), isMobileViewport ? 4 : 8);
-  const sceneLed = (hex: string, desktopMul = 2.2, mobileMul = 1.08) =>
-    ledMaterial(hex, bloomEnabled ? desktopMul : mobileMul);
 
   // Desktop Post-processing: 2x MSAA render target + half-res high-threshold neon bloom.
   // Mobile renders directly to hardware-MSAA Retina backbuffer (2.0x DPR) for crisp 60 FPS!
@@ -690,7 +688,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const doorFrame = new THREE.Mesh(new THREE.TorusGeometry(10.2, 0.9, 24, 96), gunmetal);
   const doorDisc = new THREE.Mesh(new THREE.CylinderGeometry(9.4, 9.4, 1.2, 96), mats.blackMetal);
   doorDisc.rotation.x = Math.PI / 2;
-  const doorLedMat = sceneLed('#F5C451', 1.35, 1.04);
+  const doorLedMat = ledMaterial('#F5C451', 1.35);
   disposables.push(doorLedMat);
   const doorLed = new THREE.Mesh(new THREE.TorusGeometry(9.45, 0.08, 8, 128), doorLedMat);
   doorLed.position.z = 0.65;
@@ -698,7 +696,6 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   innerHubRing.position.z = 0.68;
   const shieldTex = texLoader.load(BUNKER_MEDIA.vaultShield);
   shieldTex.colorSpace = THREE.SRGBColorSpace;
-  shieldTex.anisotropy = maxAniso;
   disposables.push(shieldTex);
   const shieldMat = new THREE.MeshStandardMaterial({
     map: shieldTex,
@@ -838,6 +835,37 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     r.rotation.x = -Math.PI / 2;
     r.position.y = 0.02;
     scene.add(r);
+  }
+
+  // South Broadcast Production Runway & Dual Pedestal Studio Cameras (fills South 360° orbit with zero extra draw calls!)
+  const runway = new THREE.Mesh(rbox(7.2, 0.06, 26.0, 0.02, 1), mats.marble);
+  runway.position.set(0, 0.03, 33.5);
+  runway.receiveShadow = true;
+  scene.add(runway);
+  for (const sx of [-1, 1]) {
+    const runwayTrim = new THREE.Mesh(rbox(0.05, 0.07, 25.6, 0.01, 1), sx < 0 ? amberLed : blueLed);
+    runwayTrim.position.set(sx * 3.62, 0.045, 33.5);
+    scene.add(runwayTrim);
+
+    // Broadcast Studio Pedestal Camera Deck on South flank aimed at 1v1 stage
+    const bcGrp = new THREE.Group();
+    bcGrp.position.set(sx * 7.4, 0, 25.5);
+    bcGrp.lookAt(0, 2.2, 0);
+    const bcDais = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.5, 0.16, 28), gunmetal);
+    bcDais.position.y = 0.08;
+    const bcRing = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.022, 6, 48), sx < 0 ? amberLed : blueLed);
+    bcRing.rotation.x = Math.PI / 2;
+    bcRing.position.y = 0.09;
+    const bcColumn = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 1.35, 16), mats.blackMetal);
+    bcColumn.position.y = 0.82;
+    const bcBody = new THREE.Mesh(rbox(0.42, 0.36, 0.68, 0.04, 2), gunmetal);
+    bcBody.position.set(0, 1.62, 0);
+    const bcHood = new THREE.Mesh(rbox(0.48, 0.34, 0.36, 0.03, 1), mats.blackPlastic);
+    bcHood.position.set(0, 1.64, 0.48);
+    const bcTally = new THREE.Mesh(rbox(0.12, 0.04, 0.04, 0.01, 1), mats.psRed);
+    bcTally.position.set(0, 1.84, 0.42);
+    bcGrp.add(bcDais, bcRing, bcColumn, bcBody, bcHood, bcTally);
+    scene.add(bcGrp);
   }
 
   // ---------------------------------------------------------------- Stage + 3D Pitch Diorama (Goals, Flags, Live Tactical Pucks & Ball, PTZ Cams)
@@ -1030,7 +1058,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     let videoTex: THREE.Texture;
     if (opts.videoEl) {
       opts.videoEl.preload = 'auto';
-      opts.videoEl.play().catch(() => {});
+      opts.videoEl.play().catch(() => { });
       videoTex = new THREE.VideoTexture(opts.videoEl);
     } else {
       videoTex = texLoader.load(BUNKER_MEDIA.heroPoster);
@@ -1061,7 +1089,6 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
       ledHex,
       ledBlue: blueLed,
     });
-    if (!bloomEnabled) st.led.color.set(ledHex).multiplyScalar(1.08);
     st.group.scale.setScalar(DUEL_SCALE);
     st.group.position.set(x, STAGE_TOP, 0);
     st.group.lookAt(0, STAGE_TOP, 0);
@@ -1075,9 +1102,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     yoke.position.y = 0.25;
     const head = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.65, 24), mats.blackMetal);
     head.position.y = -0.15;
-    const lensMat = sceneLed(ledHex, 2.0, 1.08);
-    disposables.push(lensMat);
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.28, 24), lensMat);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.28, 24), ledMaterial(ledHex, 2.0));
     lens.rotation.x = Math.PI / 2;
     lens.position.y = -0.48;
     fixture.add(yoke, head, lens);
@@ -1347,9 +1372,9 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const dais = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 4.1, 0.52, 64), mats.marble);
   dais.position.y = 0.26;
   dais.receiveShadow = true;
-  const daisGoldLed = sceneLed('#F5C451', 1.45, 1.06);
+  const daisGoldLed = ledMaterial('#F5C451', 1.45);
   disposables.push(daisGoldLed);
-  const shrineBlueLed = sceneLed('#38BDF8', 1.5, 1.06);
+  const shrineBlueLed = ledMaterial('#38BDF8', 1.5);
   disposables.push(shrineBlueLed);
   const daisLedOuter = new THREE.Mesh(new THREE.TorusGeometry(3.92, 0.035, 8, 128), daisGoldLed);
   daisLedOuter.rotation.x = Math.PI / 2;
@@ -1443,7 +1468,6 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   varDaisLed.position.y = 0.24;
   const varTex = texLoader.load(BUNKER_MEDIA.autoVarConsole);
   varTex.colorSpace = THREE.SRGBColorSpace;
-  varTex.anisotropy = maxAniso;
   disposables.push(varTex);
   const varScreenMat = new THREE.MeshBasicMaterial({ map: varTex, toneMapped: false });
   disposables.push(varScreenMat);
@@ -1536,43 +1560,43 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     rightSpan: [number, number];
     scale: number;
   }> = [
-    {
-      tier: 1,
-      halfCount: 12,
-      radius: 24.3,
-      elev: 1.26,
-      leftSpan: [-Math.PI * 0.855, -Math.PI * 0.528],
-      rightSpan: [-Math.PI * 0.472, -Math.PI * 0.145],
-      scale: 0.93,
-    },
-    {
-      tier: 2,
-      halfCount: 14,
-      radius: 30.2,
-      elev: 3.36,
-      leftSpan: [-Math.PI * 0.895, -Math.PI * 0.524],
-      rightSpan: [-Math.PI * 0.476, -Math.PI * 0.105],
-      scale: 0.97,
-    },
-    {
-      tier: 3,
-      halfCount: 18,
-      radius: 36.9,
-      elev: 5.76,
-      leftSpan: [-Math.PI * 0.945, -Math.PI * 0.52],
-      rightSpan: [-Math.PI * 0.48, -Math.PI * 0.055],
-      scale: 1.0,
-    },
-    {
-      tier: 4,
-      halfCount: 20,
-      radius: 44.2,
-      elev: 8.46,
-      leftSpan: [-Math.PI * 0.99, -Math.PI * 0.517],
-      rightSpan: [-Math.PI * 0.483, -Math.PI * 0.01],
-      scale: 1.04,
-    },
-  ];
+      {
+        tier: 1,
+        halfCount: 12,
+        radius: 24.3,
+        elev: 1.26,
+        leftSpan: [-Math.PI * 0.855, -Math.PI * 0.528],
+        rightSpan: [-Math.PI * 0.472, -Math.PI * 0.145],
+        scale: 0.93,
+      },
+      {
+        tier: 2,
+        halfCount: 14,
+        radius: 30.2,
+        elev: 3.36,
+        leftSpan: [-Math.PI * 0.895, -Math.PI * 0.524],
+        rightSpan: [-Math.PI * 0.476, -Math.PI * 0.105],
+        scale: 0.97,
+      },
+      {
+        tier: 3,
+        halfCount: 18,
+        radius: 36.9,
+        elev: 5.76,
+        leftSpan: [-Math.PI * 0.945, -Math.PI * 0.52],
+        rightSpan: [-Math.PI * 0.48, -Math.PI * 0.055],
+        scale: 1.0,
+      },
+      {
+        tier: 4,
+        halfCount: 20,
+        radius: 44.2,
+        elev: 8.46,
+        leftSpan: [-Math.PI * 0.99, -Math.PI * 0.517],
+        rightSpan: [-Math.PI * 0.483, -Math.PI * 0.01],
+        scale: 1.04,
+      },
+    ];
 
   const participants = opts.getParticipantBySlot();
   const fleetSpecs: PodFleetItemSpec[] = [];
@@ -1957,20 +1981,22 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
         offVec.z -= portraitK * 5.2;
         offVec.sub(effectiveLook).applyAxisAngle(upAxis, yaw);
       } else if (Math.abs(goal.pos.x) < 2 && goal.pos.z > 18 && goal.pos.z <= 30) {
-        // DUEL_STAGE ('1v1'): frame both the full Jumbotron & full 1v1 Duel Stage vertically!
-        effectiveLook.y += portraitK * 2.1;
+        // DUEL_STAGE ('1v1'): frame full Jumbotron cleanly BELOW top HUD bar & full 1v1 Stage ABOVE bottom dock!
+        effectiveLook.y += portraitK * 4.5;
         offVec.copy(goal.pos);
-        offVec.y += portraitK * 1.2;
-        offVec.z += portraitK * 6.0;
+        offVec.y += portraitK * 1.4;
+        offVec.z += portraitK * 7.5;
         offVec.sub(effectiveLook).applyAxisAngle(upAxis, yaw);
       } else if (Math.abs(goal.pos.x) > 10) {
-        // ZSU_VIP ('Трофей') & AUTOVAR_BAY ('VAR'): lift 3D Trophy & Auto-VAR servers into upper window above bottom card!
-        effectiveLook.y -= portraitK * 1.55;
-        offVec.copy(goal.pos).sub(goal.look).multiplyScalar(1 + portraitK * 0.14).applyAxisAngle(upAxis, yaw);
+        // ZSU_VIP ('Трофей') & AUTOVAR_BAY ('VAR'): lift 3D Trophy pedestal & Auto-VAR desk cleanly above bottom card!
+        effectiveLook.y -= portraitK * 2.15;
+        offVec.copy(goal.pos).sub(goal.look).multiplyScalar(1 + portraitK * 0.18).applyAxisAngle(upAxis, yaw);
       } else {
-        // CYBER_PODS ('Капсули' & Tier 1-4): center bowl vertically
-        effectiveLook.y += portraitK * 1.3;
-        offVec.copy(goal.pos).sub(goal.look).applyAxisAngle(upAxis, yaw);
+        // CYBER_PODS ('Капсули' & Tier 1-4): frame all 4 stadium bowl tiers & #01..#128 badges right in the center!
+        effectiveLook.y += portraitK * 0.6;
+        offVec.copy(goal.pos);
+        offVec.z += portraitK * 2.4;
+        offVec.sub(effectiveLook).applyAxisAngle(upAxis, yaw);
       }
     } else {
       offVec.copy(goal.pos).sub(goal.look).applyAxisAngle(upAxis, yaw);

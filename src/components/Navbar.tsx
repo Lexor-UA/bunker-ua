@@ -191,8 +191,8 @@ export function Navbar({
       <header
         className={
           compactSpatial
-            ? 'sticky md:fixed top-0 inset-x-0 z-40 border-b border-white/[0.08] md:border-none bg-[#060913]/96 md:bg-transparent md:pointer-events-none px-3 sm:px-6 pt-2 pb-1.5 md:py-0 md:pt-3.5'
-            : 'sticky top-0 z-40 border-b border-white/[0.08] bg-[#060913]/96 md:bg-[#060913]/92 md:backdrop-blur-2xl'
+            ? 'sticky md:fixed top-0 inset-x-0 z-40 border-b border-white/10 md:border-none bg-[#060913] md:bg-transparent shadow-[0_10px_28px_rgba(0,0,0,0.85)] md:shadow-none md:pointer-events-none px-2.5 sm:px-6 pt-2 pb-1.5 md:py-0 md:pt-3.5'
+            : 'sticky top-0 z-40 border-b border-white/10 bg-[#060913] md:bg-[#060913]/90 shadow-[0_10px_28px_rgba(0,0,0,0.85)] md:backdrop-blur-2xl'
         }
       >
         <div
@@ -249,7 +249,7 @@ export function Navbar({
                 href={ZSU_MONOBANK_JAR_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-1.5 rounded-full bg-amber-400/12 hover:bg-amber-400/22 border border-amber-400/35 text-xs font-extrabold text-gold inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
+                className="px-3.5 py-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-extrabold text-gold inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
               >
                 <UaFlag className="w-3.5 h-2.5 shrink-0" />
                 <span>Банка ЗСУ</span>
@@ -347,18 +347,31 @@ export function Navbar({
           {/* Mobile Quick Auth + Burger */}
           <div className="pointer-events-auto flex xl:hidden items-center gap-1.5 shrink-0">
             {!currentUser ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthTab('register');
-                  setError(null);
-                  setAuthOpen(true);
-                }}
-                className="md:hidden px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] inline-flex items-center gap-1 shadow-sm"
-              >
-                <Zap className="w-3 h-3" />
-                <span>Старт</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('login');
+                    setError(null);
+                    setAuthOpen(true);
+                  }}
+                  className="md:hidden px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-white/[0.07] border border-white/15 text-slate-200 hover:text-white"
+                >
+                  Увійти
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('register');
+                    setError(null);
+                    setAuthOpen(true);
+                  }}
+                  className="md:hidden px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] inline-flex items-center gap-1 shadow-sm"
+                >
+                  <Zap className="w-3 h-3" />
+                  <span>Старт</span>
+                </button>
+              </>
             ) : (
               <Link
                 href={`/players/${encodeURIComponent(currentUser.nickname)}`}
@@ -371,24 +384,27 @@ export function Navbar({
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
               aria-label="Меню навігації"
-              className="p-2 sm:p-2.5 rounded-full bg-[#070A14]/85 border border-white/[0.14] text-slate-100 backdrop-blur-2xl"
+              className="p-2 sm:p-2.5 rounded-full bg-[#070A14] border border-white/15 text-slate-100"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Quick Segmented Navigation Strip (Top-docked so bottom-right Netlify badge NEVER covers tabs!) */}
+        {/* Mobile 5-Tab Segmented Bar (All 5 sections fit 100% on 360px+ phones with zero horizontal scroll!) */}
         <nav
           aria-label="Мобільна навігація розділами"
-          className={`pointer-events-auto md:hidden flex items-center gap-1 overflow-x-auto no-scrollbar ${
-            compactSpatial ? 'pt-1.5 pb-0.5' : 'px-3 pb-2'
+          className={`pointer-events-auto md:hidden grid grid-cols-5 gap-1 ${
+            compactSpatial ? 'pt-1.5 pb-0.5' : 'px-2.5 pb-2'
           }`}
         >
           {(
             [
-              ...navLinks,
-              { href: '/tma', label: '🇺🇦 ЗСУ / TMA', badge: undefined },
+              { href: '/', label: '3D Зал', badge: undefined },
+              { href: '/tournaments', label: 'Турніри', badge: undefined },
+              { href: '/leaderboard', label: 'Рейтинг', badge: undefined },
+              { href: '/rules', label: 'Правила', badge: undefined },
+              { href: '/tma', label: '🇺🇦 Пульт', badge: undefined },
             ] as Array<{ href: string; label: string; badge?: number }>
           ).map((item) => {
             const isActive =
@@ -399,44 +415,62 @@ export function Navbar({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`shrink-0 px-3 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap transition-all flex items-center gap-1 ${
+                className={`px-1 py-1.5 rounded-full text-[10.5px] font-extrabold whitespace-nowrap transition-all flex items-center justify-center gap-1 ${
                   isActive
                     ? 'bg-amber-400 text-[#050811] shadow-sm'
-                    : 'bg-white/[0.06] text-slate-300 border border-white/[0.08] hover:text-white'
+                    : 'bg-white/[0.06] text-slate-300 border border-white/10 hover:text-white'
                 }`}
               >
                 <span>{item.label}</span>
-                {item.badge !== undefined && (
-                  <span className="px-1.5 py-0.5 leading-none rounded-full text-[0.6rem] font-mono font-extrabold bg-[#FF5C39] text-white">
-                    {item.badge}
-                  </span>
-                )}
               </Link>
             );
           })}
         </nav>
 
-        {/* Mobile Drawer */}
+        {/* Mobile Quick Command Drawer (Solid dark background, ZSU Jar, Ready Status & Auth — no redundant links!) */}
         {mobileOpen && (
-          <div className="pointer-events-auto xl:hidden mt-2 rounded-3xl border border-white/15 bg-[#080C18]/96 backdrop-blur-2xl px-4 py-4 space-y-3 shadow-2xl">
-            <div className="flex flex-col gap-1">
-              {navLinks.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className="px-4 py-2.5 rounded-2xl text-sm font-semibold text-slate-100 hover:bg-white/[0.08] flex items-center justify-between"
-                >
-                  <span>{item.label}</span>
-                  {item.badge !== undefined && (
-                    <span className="px-2 py-0.5 rounded-full text-xs font-mono bg-[#FF5C39] text-white">
-                      {item.badge}
-                    </span>
-                  )}
-                </Link>
-              ))}
+          <div className="pointer-events-auto xl:hidden mt-2 mx-1 rounded-3xl border border-amber-400/30 bg-[#080C18] px-4 py-4 space-y-3 shadow-[0_24px_60px_rgba(0,0,0,0.95)]">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-amber-300 font-extrabold">
+              Швидкий Пульт Гравця • BUNKER UA
             </div>
-            <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-2">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <a
+                href={ZSU_MONOBANK_JAR_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileOpen(false)}
+                className="px-4 py-2.5 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-xs font-extrabold text-amber-200 flex items-center justify-between"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <UaFlag className="w-4 h-3 shrink-0" />
+                  <span>Банка ЗСУ (Monobank)</span>
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              </a>
+
+              <Link
+                href="/tma"
+                onClick={() => setMobileOpen(false)}
+                className="px-4 py-2.5 rounded-2xl bg-sky-400/15 border border-sky-400/35 text-xs font-extrabold text-sky-200 flex items-center justify-between"
+              >
+                <span>📱 Мобільний Пульт & AI-VAR</span>
+                <span>→</span>
+              </Link>
+
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  onClick={() => setMobileOpen(false)}
+                  className="px-4 py-2.5 rounded-2xl bg-emerald-400/15 border border-emerald-400/35 text-xs font-extrabold text-emerald-200 flex items-center justify-between"
+                >
+                  <span>⚙️ Студія Адміністратора</span>
+                  <span>→</span>
+                </Link>
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-white/10 flex flex-wrap gap-2">
               {currentUser && (
                 <button
                   type="button"
@@ -453,17 +487,30 @@ export function Navbar({
                 </button>
               )}
               {!currentUser ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    setAuthTab('register');
-                    setAuthOpen(true);
-                  }}
-                  className="w-full px-4 py-2.5 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E]"
-                >
-                  Швидкий старт / Вхід
-                </button>
+                <div className="w-full grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      setAuthTab('login');
+                      setAuthOpen(true);
+                    }}
+                    className="px-4 py-2.5 rounded-full text-xs font-bold bg-white/10 text-white border border-white/15"
+                  >
+                    Увійти в акаунт
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      setAuthTab('register');
+                      setAuthOpen(true);
+                    }}
+                    className="px-4 py-2.5 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E]"
+                  >
+                    ⚡ Реєстрація 15с
+                  </button>
+                </div>
               ) : (
                 <div className="w-full grid grid-cols-2 gap-2">
                   <Link
@@ -479,7 +526,7 @@ export function Navbar({
                       setMobileOpen(false);
                       handleLogout();
                     }}
-                    className="px-4 py-2.5 rounded-full text-xs font-semibold bg-white/[0.08] text-slate-200 border border-white/15"
+                    className="px-4 py-2.5 rounded-full text-xs font-semibold bg-white/10 text-slate-200 border border-white/15"
                   >
                     Вийти ({currentUser.nickname})
                   </button>
@@ -616,7 +663,7 @@ export function Navbar({
                     className={`py-2.5 rounded-2xl text-xs font-extrabold border transition-all ${
                       platform === plat
                         ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                        : 'bg-[#080B14] border-white/12 text-slate-300 hover:text-white'
+                        : 'bg-[#080B14] border-white/15 text-slate-300 hover:text-white'
                     }`}
                   >
                     {plat}

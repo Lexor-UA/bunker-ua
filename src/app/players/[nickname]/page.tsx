@@ -481,7 +481,7 @@ export default async function PlayerProfilePage({
             </div>
 
             {participations.length === 0 ? (
-              <div className="p-6 rounded-[24px] bg-[#10121A]/75 border border-white/12 space-y-4">
+              <div className="p-6 rounded-[24px] bg-[#10121A]/75 border border-white/15 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="space-y-0.5">
                     <div className="text-xs font-extrabold text-pitch flex items-center gap-1.5">
@@ -502,7 +502,7 @@ export default async function PlayerProfilePage({
                       <Link
                         key={t.id}
                         href={`/tournaments/${t.slug}`}
-                        className="p-4 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/12 hover:border-white/25 flex items-center justify-between gap-3 transition-all group"
+                        className="p-4 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/15 hover:border-white/25 flex items-center justify-between gap-3 transition-all group"
                       >
                         <div className="min-w-0">
                           <div className="text-[0.65rem] font-bold text-slate-400">

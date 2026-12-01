@@ -161,7 +161,7 @@ export function LeaderboardClient({
               <Link
                 key={row.userId}
                 href={`/players/${encodeURIComponent(row.nickname)}`}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-white/12 bg-white/[0.03] p-4 hover:border-amber-400/45 transition"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-white/[0.03] p-4 hover:border-amber-400/45 transition"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-7 h-7 rounded-full bg-amber-400/20 text-amber-300 font-mono text-xs font-black flex items-center justify-center shrink-0">
