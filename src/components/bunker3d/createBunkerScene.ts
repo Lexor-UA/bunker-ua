@@ -1457,7 +1457,16 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
 
   // ---------------------------------------------------------------- 4-Tier 128-Player Amphitheater Fleet (GPU Instanced)
   const hitboxes: THREE.Mesh[] = [];
-  const podMeta = new Map<number, { pos: THREE.Vector3; look: THREE.Vector3; tier: number }>();
+  const podMeta = new Map<
+    number,
+    {
+      pos: THREE.Vector3;
+      look: THREE.Vector3;
+      mobilePos: THREE.Vector3;
+      mobileLook: THREE.Vector3;
+      tier: number;
+    }
+  >();
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const hitGeo = new THREE.CylinderGeometry(1.08, 1.08, 2.5, 10);
   disposables.push(hitMat, hitGeo);
@@ -1565,6 +1574,17 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
           px * 0.22,
           THREE.MathUtils.lerp(1.9, bt.elev + 0.72 * S, 0.48),
           pz * 0.22
+        ),
+        // Portrait iPhone framing: peeks cleanly past chair shoulder so Curved OLED Monitor + PS5 Pro + DualSense sit dead-center in the upper half of screen above the Bottom Sheet!
+        mobilePos: new THREE.Vector3(
+          px + outward.x * (1.48 * S) + rightCam.x * (0.58 * S),
+          bt.elev + 1.72 * S,
+          pz + outward.z * (1.48 * S) + rightCam.z * (0.58 * S)
+        ),
+        mobileLook: new THREE.Vector3(
+          px - outward.x * (4.6 * S) - rightCam.x * (0.12 * S),
+          bt.elev - 1.25 * S,
+          pz - outward.z * (4.6 * S) - rightCam.z * (0.12 * S)
         ),
       });
     }
@@ -1850,22 +1870,50 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     const selSlot = opts.getSelectedSlot();
     podFleet.setHoverAndPulse(hoverSlot, selSlot, pulse, (slot) => parts.get(slot));
 
-    // Responsive portrait aspect adaptation so smartphones frame the entire stadium without empty foreground floor!
-    const portraitK = camera.aspect < 1.05 ? THREE.MathUtils.clamp((1.05 - camera.aspect) / 0.52, 0, 1) : 0;
+    // Responsive portrait aspect adaptation so smartphones frame Hall, 1v1, Trophy & Pod POV cleanly!
+    const portraitK = camera.aspect < 1.08 ? THREE.MathUtils.clamp((1.08 - camera.aspect) / 0.38, 0, 1) : 0;
     const goal = opts.getCameraGoal();
     effectiveLook.copy(goal.look);
+    const { yaw, pitch: pitchOff } = opts.orbitOffset.current;
+
     if (portraitK > 0) {
       if (selSlot !== null) {
-        // Lift POD_POV desk/monitor/DualSense into the upper half of the phone screen above the Bottom Sheet!
-        effectiveLook.y -= portraitK * 0.68;
-      } else if (goal.pos.z > 18) {
-        // Trim excess foreground floor & center the 128-pod bowl + VIP skyboxes vertically on portrait phones!
+        const meta = podMeta.get(selSlot);
+        if (meta) {
+          effectiveLook.lerp(meta.mobileLook, portraitK);
+          offVec.copy(goal.pos).lerp(meta.mobilePos, portraitK).sub(effectiveLook).applyAxisAngle(upAxis, yaw);
+        } else {
+          effectiveLook.y -= portraitK * 1.4;
+          offVec.copy(goal.pos).sub(goal.look).applyAxisAngle(upAxis, yaw);
+        }
+      } else if (goal.pos.z > 40) {
+        // VAULT_MACRO ('Зал'): frame full North Tryzub Portal below top HUD + 1v1 Pitch above bottom dock!
+        effectiveLook.y += portraitK * 1.6;
+        effectiveLook.z -= portraitK * 6.0;
+        offVec.copy(goal.pos);
+        offVec.y -= portraitK * 6.6;
+        offVec.z -= portraitK * 5.2;
+        offVec.sub(effectiveLook).applyAxisAngle(upAxis, yaw);
+      } else if (Math.abs(goal.pos.x) < 2 && goal.pos.z > 18 && goal.pos.z <= 30) {
+        // DUEL_STAGE ('1v1'): frame both the full Jumbotron & full 1v1 Duel Stage vertically!
         effectiveLook.y += portraitK * 2.1;
+        offVec.copy(goal.pos);
+        offVec.y += portraitK * 1.2;
+        offVec.z += portraitK * 6.0;
+        offVec.sub(effectiveLook).applyAxisAngle(upAxis, yaw);
+      } else if (Math.abs(goal.pos.x) > 10) {
+        // ZSU_VIP ('Трофей') & AUTOVAR_BAY ('VAR'): lift 3D Trophy & Auto-VAR servers into upper window above bottom card!
+        effectiveLook.y -= portraitK * 1.55;
+        offVec.copy(goal.pos).sub(goal.look).multiplyScalar(1 + portraitK * 0.14).applyAxisAngle(upAxis, yaw);
+      } else {
+        // CYBER_PODS ('Капсули' & Tier 1-4): center bowl vertically
+        effectiveLook.y += portraitK * 1.3;
+        offVec.copy(goal.pos).sub(goal.look).applyAxisAngle(upAxis, yaw);
       }
+    } else {
+      offVec.copy(goal.pos).sub(goal.look).applyAxisAngle(upAxis, yaw);
     }
 
-    const { yaw, pitch: pitchOff } = opts.orbitOffset.current;
-    offVec.copy(goal.pos).sub(goal.look).applyAxisAngle(upAxis, yaw);
     desiredVec.copy(effectiveLook).add(offVec);
     desiredVec.y = THREE.MathUtils.clamp(desiredVec.y + pitchOff, 2.4, 28.5);
     const hd = Math.hypot(desiredVec.x, desiredVec.z);
@@ -1894,7 +1942,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     );
     currentLook.lerp(effectiveLook, lookDamp);
     camera.lookAt(currentLook);
-    const targetFov = goal.fov + portraitK * (selSlot !== null ? 16 : 24);
+    const targetFov = goal.fov + portraitK * (selSlot !== null ? 16 : 22);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, damp);
       camera.updateProjectionMatrix();

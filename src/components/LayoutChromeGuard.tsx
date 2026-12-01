@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import type { Match, User } from '@/lib/types';
 import { AmbientBackground } from './AmbientBackground';
 import { Footer } from './Footer';
-import { MobileBottomDock } from './MobileBottomDock';
 import { Navbar } from './Navbar';
 
 interface LayoutChromeGuardProps {
@@ -42,11 +41,10 @@ export function LayoutChromeGuard({
         activeMatch={activeMatch}
         compactSpatial={isSpatialHome}
       />
-      <main className="flex-1 w-full pb-20 md:pb-0">
+      <main className="flex-1 w-full pb-12 md:pb-0">
         {children}
       </main>
       {!isSpatialHome && <Footer />}
-      <MobileBottomDock currentUser={currentUser} activeMatch={activeMatch} />
     </>
   );
 }

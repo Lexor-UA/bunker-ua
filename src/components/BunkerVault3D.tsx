@@ -420,8 +420,8 @@ export function BunkerVault3D({
       {/* =====================================================================
           1. SPATIAL 3D CYBER-BUNKER STAGE (OR FULL VIDEO SHOWCASE HERO)
       ===================================================================== */}
-      <section className="!mt-0 relative mx-auto max-w-[1720px] px-2.5 sm:px-6 pt-2 md:pt-16">
-        <div className="relative h-[calc(100dvh-134px)] md:h-[calc(100dvh-94px)] min-h-[460px] sm:min-h-[500px] max-h-[880px] w-full overflow-hidden rounded-[26px] sm:rounded-[34px] border border-amber-400/25 bg-[#070B13] shadow-[0_30px_90px_rgba(0,0,0,0.85)]">
+      <section className="!mt-0 relative mx-auto max-w-[1720px] px-2.5 sm:px-6 pt-1.5 md:pt-16 pb-9 md:pb-0">
+        <div className="relative h-[calc(100dvh-140px)] md:h-[calc(100dvh-94px)] min-h-[440px] sm:min-h-[500px] max-h-[880px] w-full overflow-hidden rounded-[26px] sm:rounded-[34px] border border-amber-400/25 bg-[#070B13] shadow-[0_30px_90px_rgba(0,0,0,0.85)]">
           {viewMode === '3D' ? (
             <div key="bunker-stage-3d" ref={mountRef} className="h-full w-full select-none" />
           ) : (
@@ -609,20 +609,20 @@ export function BunkerVault3D({
 
           {/* CONTEXTUAL FLOATING CARD FOR ZSU TROPHY SHRINE OR AI AUTO-VAR BAY */}
           {viewMode === '3D' && !selectedSlot && cameraPreset === 'ZSU_VIP' && (
-            <div className="pointer-events-auto absolute inset-x-3 bottom-16 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-3xl border border-amber-400/40 bg-[#060913]/92 p-3.5 sm:p-4 backdrop-blur-2xl shadow-2xl space-y-2.5 sm:space-y-3">
+            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-amber-400/40 bg-[#060913]/92 p-3 sm:p-4 backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
               <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
                 🎖️ Броньована Вітрина • Project Ukraine
               </div>
-              <div className="text-sm font-black text-white">
+              <div className="text-xs sm:text-sm font-black text-white">
                 Пам’ятна нагорода від воїнів ЗСУ
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-[11px] sm:text-xs text-slate-300 leading-snug sm:leading-relaxed">
                 Зібрано <strong className="text-emerald-300">{jar.balanceUah.toLocaleString('uk-UA')} ₴</strong>. Кожен донат оновлює 360° табло Бункера та відкриває шеврон «Меценат ЗСУ».
               </p>
               <button
                 type="button"
                 onClick={() => setJarModalOpen(true)}
-                className="w-full rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] py-2.5 text-xs font-black text-[#050811]"
+                className="w-full rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] py-2 sm:py-2.5 text-xs font-black text-[#050811]"
               >
                 Поповнити Банку / QR-код →
               </button>
@@ -630,21 +630,21 @@ export function BunkerVault3D({
           )}
 
           {viewMode === '3D' && !selectedSlot && cameraPreset === 'AUTOVAR_BAY' && (
-            <div className="pointer-events-auto absolute inset-x-3 bottom-16 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-3xl border border-emerald-400/40 bg-[#060913]/92 p-3.5 sm:p-4 backdrop-blur-2xl shadow-2xl space-y-2.5 sm:space-y-3">
+            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-emerald-400/40 bg-[#060913]/92 p-3 sm:p-4 backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
               <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-300">
                 🤖 Термінал Арбітражу • Gemini 3.8 + 4
               </div>
-              <div className="text-sm font-black text-white">
+              <div className="text-xs sm:text-sm font-black text-white">
                 Пульт AI Auto-VAR Бункера
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-[11px] sm:text-xs text-slate-300 leading-snug sm:leading-relaxed">
                 Скиньте фото фінального свистка — ШІ автоматично зчитає голи, пенальті, xG та володіння м’ячем.
               </p>
               {(activeUserMatch || featuredMatch) && (
                 <button
                   type="button"
                   onClick={() => setModalMatch(activeUserMatch || featuredMatch)}
-                  className="w-full rounded-full bg-emerald-400 py-2.5 text-xs font-black text-[#04100B]"
+                  className="w-full rounded-full bg-emerald-400 py-2 sm:py-2.5 text-xs font-black text-[#04100B]"
                 >
                   Відкрити сканер матчу →
                 </button>
@@ -692,9 +692,9 @@ export function BunkerVault3D({
             </div>
           )}
 
-          {/* SELECTED 1ST-PERSON CYBER-POD POV DRAWER (Bottom Sheet on mobile so 3D pod stays visible above!) */}
+          {/* SELECTED 1ST-PERSON CYBER-POD POV DRAWER (Compact Bottom Sheet on mobile so 3D monitor & DualSense shine above!) */}
           {viewMode === '3D' && selectedSlot && (
-            <div className="absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-30 sm:w-[calc(100%-2rem)] sm:max-w-sm max-h-[58%] sm:max-h-none overflow-y-auto no-scrollbar rounded-[24px] sm:rounded-[28px] border border-amber-400/40 bg-[#060913]/94 shadow-[0_28px_80px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
+            <div className="absolute inset-x-2.5 bottom-12 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-30 sm:w-[calc(100%-2rem)] sm:max-w-sm max-h-[48%] sm:max-h-none overflow-y-auto no-scrollbar rounded-[22px] sm:rounded-[28px] border border-amber-400/40 bg-[#060913]/92 shadow-[0_28px_80px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
               {/* Desktop Cover Photo Header */}
               <div className="hidden sm:block relative h-32 w-full overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -722,11 +722,18 @@ export function BunkerVault3D({
                 </div>
               </div>
 
-              {/* Compact Mobile Top Bar (saves 128px height so live 3D monitor & DualSense shine above!) */}
-              <div className="flex sm:hidden items-center justify-between gap-2 px-3.5 pt-3 pb-1">
-                <span className="rounded-full bg-amber-400 px-2.5 py-0.5 font-mono text-[10px] font-black text-black">
-                  КАПСУЛА #{formatPodNumber(selectedSlot)} • ЯРУС {getPodTierNumber(selectedSlot)}
-                </span>
+              {/* Compact Mobile Top Bar */}
+              <div className="flex sm:hidden items-center justify-between gap-2 px-3 pt-2.5 pb-0.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="shrink-0 rounded-full bg-amber-400 px-2 py-0.5 font-mono text-[10px] font-black text-black">
+                    #{formatPodNumber(selectedSlot)} • ЯРУС {getPodTierNumber(selectedSlot)}
+                  </span>
+                  {!selectedOccupant && (
+                    <span className="text-[11px] font-bold text-slate-300 truncate">
+                      Вільно {openPodsLeft} із {maxSlots}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -734,13 +741,13 @@ export function BunkerVault3D({
                     setSelectedSlot(null);
                     setCameraPreset('CYBER_PODS');
                   }}
-                  className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white border border-white/15"
+                  className="shrink-0 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white border border-white/15"
                 >
                   ✕ Назад
                 </button>
               </div>
 
-              <div className="p-3.5 sm:p-5 space-y-2.5 sm:space-y-3.5">
+              <div className="p-3 sm:p-5 space-y-2 sm:space-y-3.5">
                 {selectedOccupant ? (
                   <>
                     <div className="flex items-center gap-3">
@@ -763,14 +770,14 @@ export function BunkerVault3D({
                     </div>
                     <Link
                       href={`/players/${encodeURIComponent(selectedOccupant.nickname)}`}
-                      className="block w-full rounded-full bg-white/10 hover:bg-white/15 border border-white/15 py-2.5 text-center text-xs font-extrabold text-white transition"
+                      className="block w-full rounded-full bg-white/10 hover:bg-white/15 border border-white/15 py-2 sm:py-2.5 text-center text-xs font-extrabold text-white transition"
                     >
                       Відкрити Паспорт Гравця →
                     </Link>
                   </>
                 ) : (
                   <>
-                    <div>
+                    <div className="hidden sm:block">
                       <h3 className="font-display text-base sm:text-lg font-black text-white">
                         Вільна бойова капсула #{formatPodNumber(selectedSlot)}
                       </h3>
@@ -781,7 +788,7 @@ export function BunkerVault3D({
 
                     {bookingMsg && (
                       <div
-                        className={`rounded-xl p-2.5 text-xs font-bold ${
+                        className={`rounded-xl p-2 text-xs font-bold ${
                           bookingMsg.type === 'ok'
                             ? 'bg-emerald-400/15 text-emerald-200 border border-emerald-400/35'
                             : 'bg-rose-500/15 text-rose-200 border border-rose-500/35'
@@ -793,7 +800,7 @@ export function BunkerVault3D({
 
                     {currentUser ? (
                       myBookedParticipant ? (
-                        <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-xs text-emerald-200">
+                        <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-2.5 sm:p-3 text-xs text-emerald-200">
                           Ви вже зайняли капсулу{' '}
                           <strong>#{formatPodNumber(myBookedParticipant.slotNumber)}</strong> у цьому турнірі!
                         </div>
@@ -812,10 +819,10 @@ export function BunkerVault3D({
                     ) : (
                       <form
                         onSubmit={(e) => handleFastRegisterAndClaim(e, selectedSlot)}
-                        className="space-y-2"
+                        className="space-y-1.5 sm:space-y-2"
                       >
                         <div className="text-[11px] font-bold text-amber-300">
-                          Швидка бронь за 15 секунд (без довгих анкет):
+                          Швидка бронь Капсули #{formatPodNumber(selectedSlot)} за 15 сек:
                         </div>
                         <input
                           type="text"
@@ -823,7 +830,7 @@ export function BunkerVault3D({
                           value={fastEaId}
                           onChange={(e) => setFastEaId(e.target.value)}
                           placeholder="Ваш EA ID / ігровий нікнейм"
-                          className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white"
+                          className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 sm:py-2 text-xs text-white"
                         />
                         <div className="grid grid-cols-3 gap-1.5">
                           {(['PS5', 'PC', 'XBOX'] as const).map((pl) => (
@@ -831,7 +838,7 @@ export function BunkerVault3D({
                               key={pl}
                               type="button"
                               onClick={() => setFastPlatform(pl)}
-                              className={`rounded-lg py-1.5 text-[11px] font-extrabold border ${
+                              className={`rounded-lg py-1 sm:py-1.5 text-[11px] font-extrabold border ${
                                 fastPlatform === pl
                                   ? 'bg-amber-400 text-black border-amber-300'
                                   : 'bg-white/5 text-slate-300 border-white/10'
@@ -841,14 +848,14 @@ export function BunkerVault3D({
                             </button>
                           ))}
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                           <input
                             type="text"
                             required
                             value={fastTelegram}
                             onChange={(e) => setFastTelegram(e.target.value)}
                             placeholder="@telegram"
-                            className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white"
+                            className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 sm:py-2 text-xs text-white"
                           />
                           <input
                             type="password"
@@ -857,13 +864,13 @@ export function BunkerVault3D({
                             value={fastPassword}
                             onChange={(e) => setFastPassword(e.target.value)}
                             placeholder="Пароль (5+ симв.)"
-                            className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white"
+                            className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 sm:py-2 text-xs text-white"
                           />
                         </div>
                         <button
                           type="submit"
                           disabled={bookingBusy}
-                          className="w-full rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] py-2.5 text-xs font-black text-[#050811]"
+                          className="w-full rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] py-2 sm:py-2.5 text-xs font-black text-[#050811]"
                         >
                           {bookingBusy
                             ? 'Створення профілю...'
