@@ -385,10 +385,12 @@ export function Navbar({
             compactSpatial ? 'pt-1.5 pb-0.5' : 'px-3 pb-2'
           }`}
         >
-          {[
-            ...navLinks,
-            { href: '/tma', label: '🇺🇦 ЗСУ / TMA' },
-          ].map((item) => {
+          {(
+            [
+              ...navLinks,
+              { href: '/tma', label: '🇺🇦 ЗСУ / TMA', badge: undefined },
+            ] as Array<{ href: string; label: string; badge?: number }>
+          ).map((item) => {
             const isActive =
               item.href === '/'
                 ? pathname === '/'
@@ -404,7 +406,7 @@ export function Navbar({
                 }`}
               >
                 <span>{item.label}</span>
-                {'badge' in item && item.badge !== undefined && (
+                {item.badge !== undefined && (
                   <span className="px-1.5 py-0.5 leading-none rounded-full text-[0.6rem] font-mono font-extrabold bg-[#FF5C39] text-white">
                     {item.badge}
                   </span>
