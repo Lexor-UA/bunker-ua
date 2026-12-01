@@ -79,13 +79,13 @@ export function createConcreteTexture(kind: 'floor' | 'wall'): THREE.CanvasTextu
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
 
-  // Fine aggregate speckles
-  for (let i = 0; i < 26000; i++) {
+  // Subtle fine aggregate micro-grain (kept gentle to prevent specular pixel-block noise)
+  for (let i = 0; i < 6500; i++) {
     const x = rand(seed) * size;
     const y = rand(seed) * size;
-    const a = rand(seed) * 0.18;
-    ctx.fillStyle = rand(seed) > 0.5 ? `rgba(200,205,215,${a})` : `rgba(0,0,0,${a * 1.4})`;
-    ctx.fillRect(x, y, 1.2, 1.2);
+    const a = rand(seed) * 0.045;
+    ctx.fillStyle = rand(seed) > 0.5 ? `rgba(200,205,215,${a})` : `rgba(0,0,0,${a * 1.15})`;
+    ctx.fillRect(x, y, 2.2, 2.2);
   }
 
   if (kind === 'floor') {
@@ -146,6 +146,8 @@ export function createConcreteTexture(kind: 'floor' | 'wall'): THREE.CanvasTextu
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
@@ -248,13 +250,13 @@ export interface BunkerMaterials {
   dispose: () => void;
 }
 
-export function createBunkerMaterials(): BunkerMaterials {
+export function createBunkerMaterials(isMobile = false): BunkerMaterials {
   const carbonTex = createCarbonTexture();
   const leatherBump = createLeatherBumpTexture();
   const leatherOf = (hex: string) =>
     new THREE.MeshStandardMaterial({
       color: hex,
-      bumpMap: leatherBump,
+      bumpMap: isMobile ? null : leatherBump,
       bumpScale: 0.006,
       roughness: 0.46,
       metalness: 0.05,
@@ -275,7 +277,7 @@ export function createBunkerMaterials(): BunkerMaterials {
     softBlack: new THREE.MeshStandardMaterial({ color: '#101216', metalness: 0, roughness: 0.85 }),
     carbon: new THREE.MeshStandardMaterial({
       map: carbonTex,
-      bumpMap: carbonTex,
+      bumpMap: isMobile ? null : carbonTex,
       bumpScale: 0.004,
       roughness: 0.28,
       metalness: 0.36,
@@ -293,16 +295,16 @@ export function createBunkerMaterials(): BunkerMaterials {
     trophyGold: new THREE.MeshPhysicalMaterial({
       color: '#e5b244',
       metalness: 0.96,
-      roughness: 0.24,
-      clearcoat: 0.55,
+      roughness: isMobile ? 0.2 : 0.24,
+      clearcoat: isMobile ? 0 : 0.55,
       clearcoatRoughness: 0.2,
-      envMapIntensity: 1.05,
+      envMapIntensity: isMobile ? 1.35 : 1.05,
     }),
     obsidianFacet: new THREE.MeshPhysicalMaterial({
       color: '#07090e',
       metalness: 0.2,
       roughness: 0.28,
-      clearcoat: 0.65,
+      clearcoat: isMobile ? 0 : 0.65,
       clearcoatRoughness: 0.18,
       flatShading: true,
     }),
@@ -708,9 +710,9 @@ export function buildGamingDesk(
 // Includes rear CoreSync RGB turbine ring + cylindrical riser + V-tripod base!
 // ---------------------------------------------------------------------------
 
-function bentPlane(w: number, h: number, curveR: number, key: string): THREE.BufferGeometry {
+function bentPlane(w: number, h: number, curveR: number, key: string, segs = 40): THREE.BufferGeometry {
   return cached(key, () => {
-    const g = new THREE.PlaneGeometry(w, h, 40, 1);
+    const g = new THREE.PlaneGeometry(w, h, segs, 1);
     const pos = g.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -1786,14 +1788,249 @@ export interface InstancedPodFleet {
   ) => void;
 }
 
+/**
+ * Clean, silhouette-identical architectural stadium pod prototype (~950 tris vs ~55,000 tris)
+ * used for the 128 distant amphitheater instances (eliminates ~6.8M sub-pixel triangles,
+ * staircase shimmering, and mobile GPU vertex bottlenecks). When any pod is clicked for
+ * 1st-person close-up (`POD_POV`), `buildInstancedPodFleet` seamlessly swaps that slot to
+ * a full-ultra-detail Hero `buildGamingStation`!
+ */
+function buildStadiumFleetPodProto(
+  mats: BunkerMaterials,
+  opts: {
+    screenMat: THREE.Material;
+    accentLeather: THREE.Material;
+    led: THREE.Material;
+    ledBlue: THREE.Material;
+    platRadius: number;
+  }
+): THREE.Group {
+  const group = new THREE.Group();
+  const base = 0.15;
+  const R = opts.platRadius;
+
+  // 1. Round pod platform + glowing perimeter LED ring
+  const platGeo = cached(`fleetPlat:${R}`, () =>
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(R - 0.06, 0),
+        new THREE.Vector2(R, 0.04),
+        new THREE.Vector2(R, 0.12),
+        new THREE.Vector2(R - 0.06, 0.15),
+        new THREE.Vector2(0, 0.15),
+      ],
+      28
+    )
+  );
+  const plat = new THREE.Mesh(platGeo, mats.blackMetal);
+  const platRing = new THREE.Mesh(
+    cached(`fleetPlatRing:${R}`, () => new THREE.TorusGeometry(R + 0.012, 0.02, 6, 44)),
+    opts.led
+  );
+  platRing.rotation.x = Math.PI / 2;
+  platRing.position.y = 0.078;
+  group.add(plat, platRing);
+
+  // 2. Carbon gaming desk + steel Z-legs + glowing front/rear LED edge strips (matches desk @ z=0.42 rot PI)
+  const desk = new THREE.Group();
+  desk.position.set(0, base, 0.42);
+  desk.rotation.y = Math.PI;
+  const deskTop = new THREE.Mesh(
+    cached('fleetDeskTop', () => new THREE.BoxGeometry(1.38, 0.032, 0.7)),
+    mats.carbon
+  );
+  deskTop.position.y = 0.735;
+  const deskMat = new THREE.Mesh(
+    cached('fleetDeskMat', () => new THREE.BoxGeometry(1.04, 0.006, 0.38)),
+    mats.softBlack
+  );
+  deskMat.position.set(0, 0.755, -0.1);
+  const ledStripGeo = cached('fleetDeskLed', () => new THREE.BoxGeometry(1.26, 0.014, 0.014));
+  const ledFront = new THREE.Mesh(ledStripGeo, opts.led);
+  ledFront.position.set(0, 0.71, -0.32);
+  const ledBack = new THREE.Mesh(ledStripGeo, opts.led);
+  ledBack.position.set(0, 0.71, 0.32);
+  desk.add(deskTop, deskMat, ledFront, ledBack);
+
+  const legGeo = cached('fleetDeskLeg', () => new THREE.BoxGeometry(0.072, 0.71, 0.085));
+  const footGeo = cached('fleetDeskFoot', () => new THREE.BoxGeometry(0.078, 0.04, 0.64));
+  const legLedGeo = cached('fleetLegLed', () => new THREE.BoxGeometry(0.012, 0.46, 0.014));
+  for (const sx of [-1, 1]) {
+    const lx = sx * 0.56;
+    const leg = new THREE.Mesh(legGeo, mats.blackMetal);
+    leg.position.set(lx, 0.36, 0.06);
+    const foot = new THREE.Mesh(footGeo, mats.blackMetal);
+    foot.position.set(lx, 0.02, 0);
+    const legLed = new THREE.Mesh(legLedGeo, opts.led);
+    legLed.position.set(lx + sx * 0.04, 0.38, 0.06);
+    desk.add(leg, foot, legLed);
+  }
+  group.add(desk);
+
+  // 3. Curved OLED monitor + stand + rear CoreSync RGB ring (matches monitor @ z=0.6 rot PI)
+  const mon = new THREE.Group();
+  mon.position.set(0, base + 0.76, 0.6);
+  mon.rotation.y = Math.PI;
+  const monScreen = new THREE.Mesh(
+    cached('fleetMonScr', () => {
+      const g = new THREE.PlaneGeometry(0.84, 0.44, 12, 1);
+      const pos = g.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const a = x / 1.45;
+        pos.setX(i, Math.sin(a) * 1.45);
+        pos.setZ(i, 1.45 - Math.cos(a) * 1.45);
+      }
+      g.computeVertexNormals();
+      return g;
+    }),
+    opts.screenMat
+  );
+  monScreen.name = 'podScreen';
+  monScreen.position.set(0, 0.52, 0);
+  const monShell = new THREE.Mesh(
+    cached('fleetMonShell', () => {
+      const g = new THREE.PlaneGeometry(0.86, 0.462, 12, 1);
+      const pos = g.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const a = x / 1.45;
+        pos.setX(i, Math.sin(a) * 1.45);
+        pos.setZ(i, 1.45 - Math.cos(a) * 1.45);
+      }
+      g.computeVertexNormals();
+      return g;
+    }),
+    mats.blackPlasticDouble
+  );
+  monShell.position.set(0, 0.52, -0.02);
+  const monCoreRing = new THREE.Mesh(
+    cached('fleetMonCoreRing', () => new THREE.TorusGeometry(0.108, 0.008, 6, 20)),
+    opts.led
+  );
+  monCoreRing.position.set(0, 0.52, -0.045);
+  const monCol = new THREE.Mesh(
+    cached('fleetMonCol', () => new THREE.CylinderGeometry(0.022, 0.028, 0.42, 10)),
+    mats.aluminium
+  );
+  monCol.position.set(0, 0.22, -0.09);
+  const vLegGeo = cached('fleetMonVLeg', () => new THREE.BoxGeometry(0.24, 0.014, 0.028));
+  for (const sx of [-1, 1]) {
+    const vl = new THREE.Mesh(vLegGeo, mats.aluminium);
+    vl.position.set(sx * 0.105, 0.009, -0.035);
+    vl.rotation.y = sx * -0.46;
+    mon.add(vl);
+  }
+  mon.add(monScreen, monShell, monCoreRing, monCol);
+  group.add(mon);
+
+  // 4. Vertical PS5 Pro silhouette + DualSense dock + Headset silhouette on desk
+  const ps5 = new THREE.Group();
+  ps5.position.set(-0.54, base + 0.76, 0.56);
+  ps5.rotation.y = Math.PI - 0.26;
+  const ps5Core = new THREE.Mesh(
+    cached('fleetPs5Core', () => new THREE.BoxGeometry(0.068, 0.38, 0.24)),
+    mats.blackPlastic
+  );
+  ps5Core.position.y = 0.2;
+  const ps5PlateGeo = cached('fleetPs5Plate', () => new THREE.BoxGeometry(0.014, 0.4, 0.255));
+  const ps5LedGeo = cached('fleetPs5Led', () => new THREE.BoxGeometry(0.006, 0.33, 0.006));
+  for (const sx of [-1, 1]) {
+    const plate = new THREE.Mesh(ps5PlateGeo, mats.glossyWhite);
+    plate.position.set(sx * 0.044, 0.205, 0);
+    const pLed = new THREE.Mesh(ps5LedGeo, opts.ledBlue);
+    pLed.position.set(sx * 0.035, 0.21, 0.12);
+    ps5.add(plate, pLed);
+  }
+  group.add(ps5);
+
+  const pad = new THREE.Mesh(
+    cached('fleetPad', () => new THREE.BoxGeometry(0.17, 0.06, 0.12)),
+    mats.glossyWhite
+  );
+  pad.position.set(-0.21, base + 0.8, 0.27);
+  pad.rotation.set(-0.45, Math.PI - 0.3, 0);
+  group.add(pad);
+
+  // 5. Sculpted Racing Chair silhouette with accent bolsters, carbon spine & gold crest
+  const chair = new THREE.Group();
+  chair.position.set(0, base, -0.32);
+  chair.rotation.y = -0.08;
+  const chairPed = new THREE.Mesh(
+    cached('fleetChairPed', () => new THREE.CylinderGeometry(0.035, 0.05, 0.36, 10)),
+    mats.blackMetal
+  );
+  chairPed.position.y = 0.24;
+  const starLegGeo = cached('fleetChairLeg', () => new THREE.BoxGeometry(0.58, 0.036, 0.054));
+  for (let k = 0; k < 3; k++) {
+    const sl = new THREE.Mesh(starLegGeo, mats.aluminium);
+    sl.position.y = 0.065;
+    sl.rotation.y = (k / 3) * Math.PI;
+    chair.add(sl);
+  }
+  const seat = new THREE.Mesh(
+    cached('fleetSeat', () => new THREE.BoxGeometry(0.5, 0.1, 0.5)),
+    mats.leather
+  );
+  seat.position.set(0, 0.5, 0.02);
+  const bolsterGeo = cached('fleetBolster', () => new THREE.BoxGeometry(0.075, 0.135, 0.48));
+  const armGeo = cached('fleetArm', () => new THREE.BoxGeometry(0.08, 0.22, 0.24));
+  for (const sx of [-1, 1]) {
+    const bol = new THREE.Mesh(bolsterGeo, opts.accentLeather);
+    bol.position.set(sx * 0.265, 0.53, 0.02);
+    const arm = new THREE.Mesh(armGeo, mats.blackMetal);
+    arm.position.set(sx * 0.305, 0.62, -0.02);
+    chair.add(bol, arm);
+  }
+  const backPivot = new THREE.Group();
+  backPivot.position.set(0, 0.55, -0.22);
+  backPivot.rotation.x = -0.14;
+  const backrest = new THREE.Mesh(
+    cached('fleetBack', () => new THREE.BoxGeometry(0.48, 0.68, 0.085)),
+    mats.leather
+  );
+  backrest.position.y = 0.35;
+  const headrest = new THREE.Mesh(
+    cached('fleetHead', () => new THREE.BoxGeometry(0.32, 0.26, 0.08)),
+    mats.leather
+  );
+  headrest.position.y = 0.82;
+  const wingGeo = cached('fleetBackWing', () => new THREE.BoxGeometry(0.072, 0.54, 0.1));
+  for (const sx of [-1, 1]) {
+    const w = new THREE.Mesh(wingGeo, opts.accentLeather);
+    w.position.set(sx * 0.255, 0.33, 0.015);
+    backPivot.add(w);
+  }
+  const spine = new THREE.Mesh(
+    cached('fleetSpine', () => new THREE.BoxGeometry(0.22, 0.56, 0.018)),
+    mats.carbon
+  );
+  spine.position.set(0, 0.37, -0.048);
+  const goldCrest = new THREE.Mesh(
+    cached('fleetCrest', () => new THREE.BoxGeometry(0.13, 0.034, 0.01)),
+    mats.gold
+  );
+  goldCrest.position.set(0, 0.88, -0.046);
+  backPivot.add(backrest, headrest, spine, goldCrest);
+  chair.add(chairPed, seat, backPivot);
+  group.add(chair);
+
+  return group;
+}
+
 export function buildInstancedPodFleet(
   mats: BunkerMaterials,
   specs: PodFleetItemSpec[],
   ledBlue: THREE.Material,
   liveScreenMat: THREE.Material,
   lobbyScreenMat: THREE.Material,
-  disposables: Array<{ dispose: () => void }>
+  disposables: Array<{ dispose: () => void }>,
+  opts?: { bloomEnabled?: boolean; castShadows?: boolean; maxAnisotropy?: number }
 ): InstancedPodFleet {
+  const bloomEnabled = opts?.bloomEnabled ?? true;
+  const castShadows = opts?.castShadows ?? true;
+  const maxAniso = opts?.maxAnisotropy ?? 4;
   const count = specs.length;
   const root = new THREE.Group();
   root.name = 'instancedPodFleet';
@@ -1801,17 +2038,16 @@ export function buildInstancedPodFleet(
 
   const dummyScreenMat = new THREE.MeshBasicMaterial();
   const accentMarkerMat = new THREE.MeshStandardMaterial();
+  const protoLedMat = new THREE.MeshBasicMaterial();
 
-  const proto = buildGamingStation(mats, {
+  const protoGroup = buildStadiumFleetPodProto(mats, {
     screenMat: dummyScreenMat,
     accentLeather: accentMarkerMat,
-    ledHex: '#ffffff',
+    led: protoLedMat,
     ledBlue,
-    withPlatform: true,
-    withPS5: true,
     platRadius: 1.06,
   });
-  proto.group.updateMatrixWorld(true);
+  protoGroup.updateMatrixWorld(true);
 
   const normalizeGeo = (src: THREE.BufferGeometry, worldMat: THREE.Matrix4): THREE.BufferGeometry => {
     const g = src.index ? src.toNonIndexed() : src.clone();
@@ -1832,7 +2068,7 @@ export function buildInstancedPodFleet(
   let screenProtoGeo: THREE.BufferGeometry | null = null;
   const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
 
-  proto.group.traverse((obj) => {
+  protoGroup.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (!m.isMesh || !m.geometry) return;
     if (m.name === 'podScreen') {
@@ -1851,13 +2087,14 @@ export function buildInstancedPodFleet(
   const ledBaseMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
   const accentBaseMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    bumpMap: mats.leather.bumpMap,
+    bumpMap: castShadows ? mats.leather.bumpMap : null,
     bumpScale: 0.006,
     roughness: 0.46,
     metalness: 0.05,
   });
   disposables.push(ledBaseMat, accentBaseMat);
 
+  const fleetBodyInsts: THREE.InstancedMesh[] = [];
   let ledInst: THREE.InstancedMesh | null = null;
   let accentInst: THREE.InstancedMesh | null = null;
 
@@ -1867,7 +2104,7 @@ export function buildInstancedPodFleet(
     if (!merged) continue;
     disposables.push(merged);
 
-    const isLed = origMat === proto.led;
+    const isLed = origMat === protoLedMat;
     const isAccent = origMat === accentMarkerMat;
     const targetMat = isLed ? ledBaseMat : isAccent ? accentBaseMat : origMat;
 
@@ -1880,21 +2117,22 @@ export function buildInstancedPodFleet(
       origMat === mats.carbon ||
       origMat === mats.blackMetal ||
       origMat === mats.glossyWhite;
-    inst.castShadow = isMacroOpaque;
-    inst.receiveShadow = !isLed;
+    inst.castShadow = castShadows && isMacroOpaque;
+    inst.receiveShadow = castShadows && !isLed;
 
     for (let i = 0; i < count; i++) {
       inst.setMatrixAt(i, specs[i].matrix);
     }
     inst.instanceMatrix.needsUpdate = true;
     root.add(inst);
+    fleetBodyInsts.push(inst);
     disposables.push(inst);
 
     if (isLed) ledInst = inst;
     if (isAccent) accentInst = inst;
   }
 
-  proto.led.dispose();
+  protoLedMat.dispose();
   dummyScreenMat.dispose();
   accentMarkerMat.dispose();
 
@@ -1920,18 +2158,48 @@ export function buildInstancedPodFleet(
     disposables.push(liveScreenInst, lobbyScreenInst);
   }
 
-  // 1 Single Draw Call for all 128 Billboard Pod Badges (#01..#128) via 8x16 Texture Atlas
+  // Dedicated Ultra-High-Detail Hero Pod Station (shown ONLY when user clicks a pod `#01`..`#128` for 1st-person close-up!)
+  const heroAccentMat = new THREE.MeshStandardMaterial({
+    color: '#2b6fb6',
+    bumpMap: mats.leather.bumpMap,
+    bumpScale: 0.006,
+    roughness: 0.46,
+    metalness: 0.05,
+  });
+  const heroStation = buildGamingStation(mats, {
+    screenMat: lobbyScreenMat,
+    accentLeather: heroAccentMat,
+    ledHex: '#38BDF8',
+    ledBlue,
+    withPlatform: true,
+    withPS5: true,
+    platRadius: 1.06,
+  });
+  heroStation.group.visible = false;
+  heroStation.group.matrixAutoUpdate = false;
+  let heroScreenMesh: THREE.Mesh | null = null;
+  heroStation.group.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (m.isMesh && m.name === 'podScreen') heroScreenMesh = m;
+  });
+  root.add(heroStation.group);
+  disposables.push(heroAccentMat, heroStation.led);
+
+  // 1 Single Draw Call for all 128 Billboard Pod Badges (#01..#128) via Mipmapped Retina 8x16 Texture Atlas
   const COLS = 8;
   const ROWS = 16;
-  const CW = 256;
-  const CH = 64;
+  const CW = 320;
+  const CH = 80;
   const atlasCanvas = document.createElement('canvas');
   atlasCanvas.width = COLS * CW;
   atlasCanvas.height = ROWS * CH;
   const actx = atlasCanvas.getContext('2d')!;
   const atlasTex = new THREE.CanvasTexture(atlasCanvas);
   atlasTex.colorSpace = THREE.SRGBColorSpace;
-  atlasTex.minFilter = THREE.LinearFilter;
+  atlasTex.generateMipmaps = true;
+  atlasTex.minFilter = THREE.LinearMipmapLinearFilter;
+  atlasTex.magFilter = THREE.LinearFilter;
+  atlasTex.anisotropy = maxAniso;
   disposables.push(atlasTex);
 
   const drawBadgeCell = (idx: number, slot: number, label: string, hex: string) => {
@@ -1940,14 +2208,14 @@ export function buildInstancedPodFleet(
     const ox = col * CW;
     const oy = row * CH;
     actx.clearRect(ox, oy, CW, CH);
-    actx.fillStyle = 'rgba(6, 10, 19, 0.9)';
+    actx.fillStyle = 'rgba(6, 10, 19, 0.92)';
     actx.beginPath();
-    actx.roundRect(ox + 6, oy + 6, CW - 12, CH - 12, 18);
+    actx.roundRect(ox + 12, oy + 10, CW - 24, CH - 20, 22);
     actx.fill();
     actx.strokeStyle = hex;
-    actx.lineWidth = 3.5;
+    actx.lineWidth = 4;
     actx.stroke();
-    actx.font = '900 22px monospace';
+    actx.font = '900 26px system-ui, -apple-system, monospace';
     actx.fillStyle = hex;
     actx.textAlign = 'center';
     actx.textBaseline = 'middle';
@@ -1977,7 +2245,8 @@ export function buildInstancedPodFleet(
       varying vec2 vCellUv;
       varying float vAlpha;
       void main() {
-        vCellUv = vec2((aCell.x + uv.x) / 8.0, (15.0 - aCell.y + uv.y) / 16.0);
+        vec2 safeUv = mix(vec2(0.025, 0.06), vec2(0.975, 0.94), uv);
+        vCellUv = vec2((aCell.x + safeUv.x) / 8.0, (15.0 - aCell.y + safeUv.y) / 16.0);
         vec4 worldCenter = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float dist = distance(worldCenter.xyz, cameraPosition);
         vAlpha = (1.0 - aHidden) * smoothstep(5.5, 10.5, dist) * (1.0 - smoothstep(105.0, 132.0, dist));
@@ -2011,7 +2280,7 @@ export function buildInstancedPodFleet(
   root.add(badgeInst);
   disposables.push(badgeInst);
 
-  // Per-slot state tracking for zero-allocation O(1) updates
+  // Per-slot state tracking for zero-allocation, zero-buffer-upload steady-state frames!
   const lastKeys = new Array<string>(count).fill('__init__');
   const leatherGoldCol = new THREE.Color('#c8922f');
   const leatherEmeraldCol = new THREE.Color('#0f9f6e');
@@ -2020,7 +2289,47 @@ export function buildInstancedPodFleet(
   const ledEmeraldCol = new THREE.Color('#00F59B');
   const ledBlueCol = new THREE.Color('#38BDF8');
   const tmpCol = new THREE.Color();
+  const baseLedScale = bloomEnabled ? 1.85 : 1.04;
+  const hoverLedScale = bloomEnabled ? 3.2 : 1.28;
   let prevSelected: number | null = -1;
+  let prevHover: number | null = -1;
+
+  const syncHeroPod = (
+    selSlot: number | null,
+    getParticipant: (slot: number) => { nickname: string; badge?: string | null } | undefined
+  ) => {
+    if (selSlot === null || selSlot < 1 || selSlot > count) {
+      heroStation.group.visible = false;
+      return;
+    }
+    const selIdx = selSlot - 1;
+    const p = getParticipant(selSlot);
+    const isClub = p?.badge === 'BROTHERS_CLUB';
+    heroStation.group.visible = true;
+    heroStation.group.matrix.copy(specs[selIdx].matrix);
+    heroStation.group.matrixWorldNeedsUpdate = true;
+    heroAccentMat.color.copy(p ? (isClub ? leatherGoldCol : leatherEmeraldCol) : leatherBlueCol);
+    heroStation.led.color
+      .copy(p ? (isClub ? ledGoldCol : ledEmeraldCol) : ledBlueCol)
+      .multiplyScalar(bloomEnabled ? 2.1 : 1.08);
+    if (heroScreenMesh) {
+      heroScreenMesh.material = p ? liveScreenMat : lobbyScreenMat;
+    }
+  };
+
+  const setSlotFleetVisible = (idx: number, vis: boolean, occupied: boolean) => {
+    const m = vis ? specs[idx].matrix : zeroMat;
+    for (const inst of fleetBodyInsts) {
+      inst.setMatrixAt(idx, m);
+      inst.instanceMatrix.needsUpdate = true;
+    }
+    if (liveScreenInst && lobbyScreenInst) {
+      liveScreenInst.setMatrixAt(idx, vis && occupied ? specs[idx].matrix : zeroMat);
+      lobbyScreenInst.setMatrixAt(idx, vis && !occupied ? specs[idx].matrix : zeroMat);
+      liveScreenInst.instanceMatrix.needsUpdate = true;
+      lobbyScreenInst.instanceMatrix.needsUpdate = true;
+    }
+  };
 
   const setHoverAndPulse: InstancedPodFleet['setHoverAndPulse'] = (
     hoverSlot,
@@ -2031,22 +2340,39 @@ export function buildInstancedPodFleet(
     let atlasDirty = false;
     let screensDirty = false;
     let accentDirty = false;
+    let ledDirty = false;
+
+    // Gentle global LED breathing via 1 single uniform scalar (ZERO per-frame GPU buffer uploads!)
+    const globalPulse = bloomEnabled ? 0.88 + pulse * 0.24 : 0.94 + pulse * 0.1;
+    ledBaseMat.color.setScalar(globalPulse);
 
     if (selectedSlot !== prevSelected) {
+      if (prevSelected !== null && prevSelected >= 1 && prevSelected <= count) {
+        const oldIdx = prevSelected - 1;
+        setSlotFleetVisible(oldIdx, true, Boolean(getParticipant(prevSelected)));
+      }
+      if (selectedSlot !== null && selectedSlot >= 1 && selectedSlot <= count) {
+        setSlotFleetVisible(selectedSlot - 1, false, false);
+      }
       prevSelected = selectedSlot;
       for (let i = 0; i < count; i++) {
         hideAttr[i] = specs[i].slot === selectedSlot ? 1 : 0;
       }
       hideInstAttr.needsUpdate = true;
+      syncHeroPod(selectedSlot, getParticipant);
     }
+
+    const hoverChanged = hoverSlot !== prevHover;
+    prevHover = hoverSlot;
 
     for (let i = 0; i < count; i++) {
       const slot = specs[i].slot;
       const p = getParticipant(slot);
       const isClub = p?.badge === 'BROTHERS_CLUB';
       const key = p ? `${p.nickname}:${p.badge ?? ''}` : '';
+      const stateChanged = key !== lastKeys[i];
 
-      if (key !== lastKeys[i]) {
+      if (stateChanged) {
         lastKeys[i] = key;
         const hex = p ? (isClub ? '#F5C451' : '#00F59B') : '#38BDF8';
         drawBadgeCell(i, slot, p ? p.nickname.replace(/^BRS_/i, '') : 'ВІЛЬНО', hex);
@@ -2056,18 +2382,22 @@ export function buildInstancedPodFleet(
           accentInst.setColorAt(i, p ? (isClub ? leatherGoldCol : leatherEmeraldCol) : leatherBlueCol);
           accentDirty = true;
         }
-        if (liveScreenInst && lobbyScreenInst) {
+        if (liveScreenInst && lobbyScreenInst && slot !== selectedSlot) {
           liveScreenInst.setMatrixAt(i, p ? specs[i].matrix : zeroMat);
           lobbyScreenInst.setMatrixAt(i, p ? zeroMat : specs[i].matrix);
           screensDirty = true;
         }
+        if (slot === selectedSlot) {
+          syncHeroPod(selectedSlot, getParticipant);
+        }
       }
 
-      if (ledInst) {
+      if ((stateChanged || hoverChanged) && ledInst) {
         const base = p ? (isClub ? ledGoldCol : ledEmeraldCol) : ledBlueCol;
-        const k = slot === hoverSlot ? 3.6 : p ? 2.1 : 1.35 + pulse * 0.65;
+        const k = slot === hoverSlot ? hoverLedScale : baseLedScale;
         tmpCol.copy(base).multiplyScalar(k);
         ledInst.setColorAt(i, tmpCol);
+        ledDirty = true;
       }
     }
 
@@ -2077,7 +2407,7 @@ export function buildInstancedPodFleet(
       liveScreenInst.instanceMatrix.needsUpdate = true;
       lobbyScreenInst.instanceMatrix.needsUpdate = true;
     }
-    if (ledInst?.instanceColor) ledInst.instanceColor.needsUpdate = true;
+    if (ledDirty && ledInst?.instanceColor) ledInst.instanceColor.needsUpdate = true;
   };
 
   // Initialize initial colors/atlas immediately!

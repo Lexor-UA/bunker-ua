@@ -191,8 +191,8 @@ export function Navbar({
       <header
         className={
           compactSpatial
-            ? 'sticky md:fixed top-0 inset-x-0 z-40 border-b border-white/[0.08] md:border-none bg-[#060913]/92 md:bg-transparent backdrop-blur-2xl md:backdrop-blur-none md:pointer-events-none px-3 sm:px-6 pt-2 pb-1.5 md:py-0 md:pt-3.5'
-            : 'sticky top-0 z-40 border-b border-white/[0.08] bg-[#060913]/92 backdrop-blur-2xl'
+            ? 'sticky md:fixed top-0 inset-x-0 z-40 border-b border-white/[0.08] md:border-none bg-[#060913]/96 md:bg-transparent md:pointer-events-none px-3 sm:px-6 pt-2 pb-1.5 md:py-0 md:pt-3.5'
+            : 'sticky top-0 z-40 border-b border-white/[0.08] bg-[#060913]/96 md:bg-[#060913]/92 md:backdrop-blur-2xl'
         }
       >
         <div

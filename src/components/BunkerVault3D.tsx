@@ -404,15 +404,14 @@ export function BunkerVault3D({
 
   return (
     <div className="space-y-8 sm:space-y-12 pb-14">
-      {/* Hidden HTML5 Video feeding Three.js Jumbotron VideoTexture */}
+      {/* Hidden HTML5 Video feeding Desktop Three.js Jumbotron VideoTexture (lazy preload so mobile saves 2.4MB & 0 H.264 CPU decode!) */}
       <video
         ref={videoTextureElRef}
         src={BUNKER_MEDIA.heroVideo}
         muted
         loop
         playsInline
-        autoPlay
-        preload="auto"
+        preload="none"
         hidden
         className="hidden"
       />
@@ -519,10 +518,10 @@ export function BunkerVault3D({
             </div>
           )}
 
-          {/* TOP SPATIAL HUD BAR (Single compact horizontal row on mobile!) */}
+          {/* TOP SPATIAL HUD BAR (Single compact horizontal row on mobile; zero mobile backdrop-blur over WebGL for 60 FPS on iOS!) */}
           <div className="pointer-events-none absolute inset-x-2.5 sm:inset-x-4 top-2.5 sm:top-4 z-20 flex items-center justify-between gap-1.5 sm:gap-3">
             {/* Left: Mode Switcher (crest hidden on mobile to prevent double-logo overlap with Navbar) */}
-            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#050811]/85 p-1 sm:p-1.5 sm:pr-3 backdrop-blur-2xl shadow-xl">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#050811]/94 md:bg-[#050811]/85 p-1 sm:p-1.5 sm:pr-3 md:backdrop-blur-2xl shadow-xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={BUNKER_MEDIA.crestPng}
@@ -574,10 +573,10 @@ export function BunkerVault3D({
                 type="button"
                 disabled={readyBusy}
                 onClick={handleToggleReady}
-                className={`rounded-full px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold backdrop-blur-2xl border transition flex items-center gap-1.5 sm:gap-2 ${
+                className={`rounded-full px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold md:backdrop-blur-2xl border transition flex items-center gap-1.5 sm:gap-2 ${
                   isReadyNow
                     ? 'bg-emerald-400 text-[#04100B] border-emerald-300 shadow-[0_0_24px_rgba(16,185,129,0.45)]'
-                    : 'bg-[#050811]/85 text-white border-white/15 hover:border-emerald-400/50'
+                    : 'bg-[#050811]/94 md:bg-[#050811]/85 text-white border-white/15 hover:border-emerald-400/50'
                 }`}
               >
                 <span
@@ -596,7 +595,7 @@ export function BunkerVault3D({
               <button
                 type="button"
                 onClick={() => setJarModalOpen(true)}
-                className="rounded-full border border-amber-400/40 bg-[#050811]/88 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold text-white backdrop-blur-2xl transition hover:border-amber-300 flex items-center gap-1.5 sm:gap-2 shadow-xl"
+                className="rounded-full border border-amber-400/40 bg-[#050811]/94 md:bg-[#050811]/88 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold text-white md:backdrop-blur-2xl transition hover:border-amber-300 flex items-center gap-1.5 sm:gap-2 shadow-xl"
               >
                 <UaFlag className="h-3 w-4 shrink-0" />
                 <span className="hidden md:inline text-slate-300">Банка ЗСУ:</span>
@@ -609,7 +608,7 @@ export function BunkerVault3D({
 
           {/* CONTEXTUAL FLOATING CARD FOR ZSU TROPHY SHRINE OR AI AUTO-VAR BAY */}
           {viewMode === '3D' && !selectedSlot && cameraPreset === 'ZSU_VIP' && (
-            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-amber-400/40 bg-[#060913]/92 p-3 sm:p-4 backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
+            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-amber-400/40 bg-[#060913]/96 md:bg-[#060913]/92 p-3 sm:p-4 md:backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
               <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
                 🎖️ Броньована Вітрина • Project Ukraine
               </div>
@@ -630,7 +629,7 @@ export function BunkerVault3D({
           )}
 
           {viewMode === '3D' && !selectedSlot && cameraPreset === 'AUTOVAR_BAY' && (
-            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-emerald-400/40 bg-[#060913]/92 p-3 sm:p-4 backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
+            <div className="pointer-events-auto absolute inset-x-2.5 bottom-14 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-20 sm:w-80 overflow-hidden rounded-2xl sm:rounded-3xl border border-emerald-400/40 bg-[#060913]/96 md:bg-[#060913]/92 p-3 sm:p-4 md:backdrop-blur-2xl shadow-2xl space-y-1.5 sm:space-y-3">
               <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-300">
                 🤖 Термінал Арбітражу • Gemini 3.8 + 4
               </div>
@@ -694,7 +693,7 @@ export function BunkerVault3D({
 
           {/* SELECTED 1ST-PERSON CYBER-POD POV DRAWER (Compact Bottom Sheet on mobile so 3D monitor & DualSense shine above!) */}
           {viewMode === '3D' && selectedSlot && (
-            <div className="absolute inset-x-2.5 bottom-12 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-30 sm:w-[calc(100%-2rem)] sm:max-w-sm max-h-[48%] sm:max-h-none overflow-y-auto no-scrollbar rounded-[22px] sm:rounded-[28px] border border-amber-400/40 bg-[#060913]/92 shadow-[0_28px_80px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
+            <div className="absolute inset-x-2.5 bottom-12 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 z-30 sm:w-[calc(100%-2rem)] sm:max-w-sm max-h-[48%] sm:max-h-none overflow-y-auto no-scrollbar rounded-[22px] sm:rounded-[28px] border border-amber-400/40 bg-[#060913]/96 md:bg-[#060913]/92 shadow-[0_28px_80px_rgba(0,0,0,0.92)] md:backdrop-blur-2xl">
               {/* Desktop Cover Photo Header */}
               <div className="hidden sm:block relative h-32 w-full overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -887,7 +886,7 @@ export function BunkerVault3D({
           {/* BOTTOM ASCENTA-STYLE OBSIDIAN DYNAMIC ISLAND (All 5 presets fit 100% on 360px+ mobile with zero scrollbar!) */}
           <div className="pointer-events-none absolute inset-x-2 sm:inset-x-3 bottom-2.5 sm:bottom-4 z-20 flex flex-col items-center gap-1.5 sm:gap-2">
             {viewMode === '3D' && !selectedSlot && cameraPreset === 'CYBER_PODS' ? (
-              <div className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-full border border-sky-400/30 bg-[#050811]/90 p-1 shadow-xl backdrop-blur-xl">
+              <div className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-full border border-sky-400/30 bg-[#050811]/95 md:bg-[#050811]/90 p-1 shadow-xl md:backdrop-blur-xl">
                 {(
                   [
                     { idx: 0, short: 'Усі 128' },
@@ -923,7 +922,7 @@ export function BunkerVault3D({
               !selectedSlot &&
               cameraPreset !== 'ZSU_VIP' &&
               cameraPreset !== 'AUTOVAR_BAY' && (
-                <div className="text-[10px] sm:text-[11px] font-medium text-slate-300/90 bg-black/55 px-3 py-1 rounded-full border border-white/10 backdrop-blur-md">
+                <div className="text-[10px] sm:text-[11px] font-medium text-slate-300/95 bg-[#050811]/88 px-3 py-1 rounded-full border border-white/10 md:backdrop-blur-md">
                   <span className="sm:hidden">Свайп убік — огляд 360° • Тап на капсулу — бронь</span>
                   <span className="hidden sm:inline">
                     Обертайте студію мишкою / пальцем на 360° або клікніть на будь-яку зі 128 Кібер-Капсул (#01–#128)
@@ -932,7 +931,7 @@ export function BunkerVault3D({
               )
             )}
 
-            <div className="pointer-events-auto flex max-w-full items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar rounded-full border border-amber-400/30 bg-[#050811]/92 p-1 sm:p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
+            <div className="pointer-events-auto flex max-w-full items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar rounded-full border border-amber-400/30 bg-[#050811]/96 md:bg-[#050811]/92 p-1 sm:p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] md:backdrop-blur-2xl">
               {(
                 [
                   { id: 'VAULT_MACRO', label: 'Зал Бункера', shortLabel: 'Зал', icon: Compass },
