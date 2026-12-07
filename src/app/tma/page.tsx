@@ -6,6 +6,7 @@ import {
 import { getCurrentUser } from '@/lib/session';
 import {
   getActiveMatchForUser,
+  listOpenChallenges,
   listReadyPlayers,
   listTournaments,
 } from '@/lib/tournament-engine';
@@ -34,6 +35,7 @@ export default async function TelegramMiniAppPage() {
     100
   );
   const readyPlayers = listReadyPlayers();
+  const openChallenges = listOpenChallenges(8);
 
   return (
     <TelegramMiniAppClient
@@ -44,6 +46,7 @@ export default async function TelegramMiniAppPage() {
       jar={jar}
       personalizedJarUrl={personalizedJarUrl}
       initialReadyPlayers={readyPlayers}
+      initialChallenges={openChallenges}
     />
   );
 }
