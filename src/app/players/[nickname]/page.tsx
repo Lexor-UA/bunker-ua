@@ -155,9 +155,19 @@ export default async function PlayerProfilePage({
                 </span>
               </div>
 
-              <span className="px-3 py-1 rounded-full bg-[#0B0E16]/85 border border-emerald-400/35 text-xs font-extrabold text-pitch tabular-nums shadow-sm">
-                {actualPlayed > 0 ? `${proOvr} OVR` : 'PRO ID'}
-              </span>
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                {player.isReadyNow && (
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-400/20 border border-emerald-400/45 text-[10px] font-extrabold text-emerald-200 inline-flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>Біля консолі</span>
+                  </span>
+                )}
+                {(player.badge === 'PATRON_ZSU' || player.totalDonatedKopiyky >= 10000) && (
+                  <span className="px-2.5 py-1 rounded-full bg-sky-400/20 border border-sky-400/45 text-[10px] font-extrabold text-sky-200">
+                    🎖️ Меценат ЗСУ
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* 2. Pro Athlete Identity & Status */}
@@ -562,19 +572,33 @@ export default async function PlayerProfilePage({
                         </h3>
                       </div>
 
-                      <span className="font-display text-sm font-extrabold text-white tabular-nums shrink-0">
-                        {part.prizePoolUah.toLocaleString('uk-UA')}{' '}
-                        <span className="text-pitch">₴</span>
+                      <span className="font-display text-xs font-extrabold text-amber-300 tabular-nums shrink-0 text-right">
+                        {part.prizePoolUah > 0
+                          ? `${part.prizePoolUah.toLocaleString('uk-UA')} ₴`
+                          : '🎖️ Трофей ЗСУ'}
                       </span>
                     </div>
 
                     <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2">
-                      <ClubCrest
-                        club={part.club}
-                        size="sm"
-                        showName
-                        showStars
-                      />
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ClubCrest
+                          club={part.club}
+                          nickname={player.nickname}
+                          badge={player.badge}
+                          avatarUrl={player.avatarUrl}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-200 truncate">
+                            {part.club
+                              ? part.club.name
+                              : 'Ultimate Team 1v1 • Власний склад FUT'}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-400">
+                            {part.stageReachedLabel}
+                          </div>
+                        </div>
+                      </div>
 
                       {part.isChampion ? (
                         <span className="px-3 py-1 rounded-full bg-gold text-[#09090B] text-[0.65rem] font-extrabold inline-flex items-center gap-1">
@@ -703,7 +727,13 @@ export default async function PlayerProfilePage({
 
                           <div className="flex flex-wrap items-center gap-2 mt-1">
                             <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-white">
-                              <ClubCrest club={myClub} size="sm" />
+                              <ClubCrest
+                                club={myClub}
+                                nickname={player.nickname}
+                                badge={player.badge}
+                                avatarUrl={player.avatarUrl}
+                                size="sm"
+                              />
                               <span>{player.nickname}</span>
                             </span>
 
@@ -719,7 +749,12 @@ export default async function PlayerProfilePage({
                                 href={`/players/${encodeURIComponent(opponent.nickname)}`}
                                 className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-200 hover:text-pitch transition-colors"
                               >
-                                <ClubCrest club={opponent.club} size="sm" />
+                                <ClubCrest
+                                  club={opponent.club}
+                                  nickname={opponent.nickname}
+                                  badge={opponent.badge}
+                                  size="sm"
+                                />
                                 <span>{opponent.nickname}</span>
                               </Link>
                             ) : (

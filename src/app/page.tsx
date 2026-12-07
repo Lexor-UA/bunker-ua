@@ -8,10 +8,12 @@ import {
   getRecentTickerMatches,
   getTournamentMatches,
   getTournamentParticipants,
+  listOpenChallenges,
   listReadyPlayers,
   listTournaments,
 } from '@/lib/tournament-engine';
 import { BunkerVault3D } from '@/components/BunkerVault3D';
+import { EcosystemRoadmapSection } from '@/components/EcosystemRoadmapSection';
 import { Footer } from '@/components/Footer';
 import { HomeArenaShowcase } from '@/components/HomeArenaShowcase';
 
@@ -47,6 +49,7 @@ export default async function HomePage() {
   const activeUserMatch = currentUser ? getActiveMatchForUser(currentUser.id) : null;
   const jar = getJarState(10);
   const readyPlayers = listReadyPlayers();
+  const openChallenges = listOpenChallenges(12);
 
   return (
     <div className="min-h-screen bg-[#04060B]">
@@ -62,18 +65,24 @@ export default async function HomePage() {
         activeUserMatch={activeUserMatch}
         initialJar={jar}
         initialReadyPlayers={readyPlayers}
+        initialChallenges={openChallenges}
       />
 
       {liveTournament && (
-        <div className="mx-auto max-w-[1600px] px-4 sm:px-8 lg:px-12 pb-16">
+        <div className="mx-auto max-w-[1600px] px-4 sm:px-8 lg:px-12 pb-12">
           <HomeArenaShowcase
             tournamentSlug={liveTournament.slug}
             tournamentTitle={liveTournament.title}
             matches={arenaMatches}
             standings={arenaStandings}
+            currentUser={currentUser}
           />
         </div>
       )}
+
+      <div className="mx-auto max-w-[1600px] px-4 sm:px-8 lg:px-12 pb-16">
+        <EcosystemRoadmapSection />
+      </div>
 
       <Footer />
     </div>

@@ -2355,8 +2355,34 @@ export function buildInstancedPodFleet(
         setSlotFleetVisible(selectedSlot - 1, false, false);
       }
       prevSelected = selectedSlot;
+      const selSpec =
+        selectedSlot !== null && selectedSlot >= 1 && selectedSlot <= count
+          ? specs[selectedSlot - 1]
+          : null;
+      const selLen = selSpec
+        ? Math.max(0.001, Math.hypot(selSpec.badgePos.x, selSpec.badgePos.z))
+        : 1;
+      const inX = selSpec ? -selSpec.badgePos.x / selLen : 0;
+      const inZ = selSpec ? -selSpec.badgePos.z / selLen : 0;
+
       for (let i = 0; i < count; i++) {
-        hideAttr[i] = specs[i].slot === selectedSlot ? 1 : 0;
+        let hidden = specs[i].slot === selectedSlot ? 1 : 0;
+        if (!hidden && selSpec) {
+          const bp = specs[i].badgePos;
+          const dx = bp.x - selSpec.badgePos.x;
+          const dz = bp.z - selSpec.badgePos.z;
+          const forwardDist = dx * inX + dz * inZ;
+          const lateralDist = Math.abs(dx * -inZ + dz * inX);
+          if (
+            forwardDist > 0.8 &&
+            forwardDist < 22.0 &&
+            lateralDist < 5.0 &&
+            bp.y <= selSpec.badgePos.y + 0.8
+          ) {
+            hidden = 1;
+          }
+        }
+        hideAttr[i] = hidden;
       }
       hideInstAttr.needsUpdate = true;
       syncHeroPod(selectedSlot, getParticipant);

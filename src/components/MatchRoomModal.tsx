@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { ScannedMatchTelemetry } from '@/lib/gemini-ai';
 import type { AiArbiterVerdict, Match, User } from '@/lib/types';
+import { AutoVarDemoModal } from './AutoVarDemoModal';
 import { ClubCrest } from './ClubCrest';
 import { ModalDialog } from './ModalDialog';
 
@@ -77,6 +78,7 @@ export function MatchRoomModal({
   const [adminNote, setAdminNote] = useState<string>('');
   const [disputeReason, setDisputeReason] = useState<string>('');
   const [showDisputeForm, setShowDisputeForm] = useState(false);
+  const [demoVarOpen, setDemoVarOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState<string | null>(null);
@@ -492,6 +494,11 @@ export function MatchRoomModal({
               <span className="text-slate-400">:</span>{' '}
               {match.score2 !== null ? match.score2 : '—'}
             </div>
+            {match.penalties1 !== null && match.penalties2 !== null && (
+              <span className="mt-1.5 px-2.5 py-0.5 rounded-full text-[0.65rem] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-400/40">
+                Пенальті: {match.penalties1} : {match.penalties2}
+              </span>
+            )}
             {match.aiVerificationStatus === 'VERIFIED' && (
               <span className="mt-1.5 px-2.5 py-0.5 rounded-full text-[0.62rem] font-mono font-bold bg-emerald-400/15 text-emerald-300 border border-emerald-400/30 inline-flex items-center gap-1">
                 <Sparkles className="w-2.5 h-2.5" />
@@ -543,28 +550,70 @@ export function MatchRoomModal({
           </div>
         </div>
 
-        {/* Recorded Series Games & AI Telemetry Pills */}
+        {/* Recorded Series Games & Full AI Telemetry Comparison */}
         {match.games && match.games.length > 0 && (
-          <div className="p-3.5 rounded-2xl bg-[#070B16] border border-white/10 space-y-2">
+          <div className="p-4 rounded-2xl bg-[#070B16] border border-white/10 space-y-3">
             <div className="text-[0.68rem] font-extrabold uppercase tracking-wider text-slate-400">
               Телеметрія зіграних ігор серії ({match.seriesFormat})
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="space-y-2.5">
               {match.games.map((g) => (
                 <div
                   key={g.id}
-                  className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between text-xs font-mono"
+                  className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] space-y-2 text-xs font-mono"
                 >
-                  <span className="text-slate-300">
-                    Гра #{g.gameNumber}:{' '}
-                    <strong className="text-white">
-                      {g.p1Goals}:{g.p2Goals}
-                    </strong>
-                  </span>
-                  {g.p1Xg !== null && g.p2Xg !== null && (
-                    <span className="text-emerald-300 text-[0.68rem]">
-                      xG {g.p1Xg} – {g.p2Xg}
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-300">
+                      Гра #{g.gameNumber}:{' '}
+                      <strong className="text-white">
+                        {g.p1Goals}:{g.p2Goals}
+                      </strong>
+                      {g.p1Penalties !== null && g.p2Penalties !== null && (
+                        <span className="text-amber-300 ml-1.5">
+                          ({g.p1Penalties}:{g.p2Penalties} пен.)
+                        </span>
+                      )}
                     </span>
+                    {g.aiConfidence !== null && (
+                      <span className="text-emerald-300 text-[0.65rem]">
+                        AI OCR {Math.round(g.aiConfidence * 100)}%
+                      </span>
+                    )}
+                  </div>
+
+                  {g.p1Xg !== null && g.p2Xg !== null && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5 border-t border-white/[0.06] text-[0.68rem]">
+                      <div className="text-slate-300">
+                        xG:{' '}
+                        <strong className="text-emerald-300">
+                          {g.p1Xg.toFixed(1)} – {g.p2Xg.toFixed(1)}
+                        </strong>
+                      </div>
+                      {g.p1Shots !== null && g.p2Shots !== null && (
+                        <div className="text-slate-300">
+                          Удари:{' '}
+                          <strong className="text-white">
+                            {g.p1Shots} – {g.p2Shots}
+                          </strong>
+                        </div>
+                      )}
+                      {g.p1Possession !== null && g.p2Possession !== null && (
+                        <div className="text-slate-300">
+                          Волод.:{' '}
+                          <strong className="text-sky-300">
+                            {g.p1Possession}% / {g.p2Possession}%
+                          </strong>
+                        </div>
+                      )}
+                      {g.p1PassAcc !== null && g.p2PassAcc !== null && (
+                        <div className="text-slate-300">
+                          Паси:{' '}
+                          <strong className="text-amber-300">
+                            {g.p1PassAcc}% / {g.p2PassAcc}%
+                          </strong>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               ))}
@@ -572,8 +621,8 @@ export function MatchRoomModal({
           </div>
         )}
 
-        {/* Check-In & Telegram Direct Coordination */}
-        {p1 && p2 && (
+        {/* Check-In & Telegram Direct Coordination (Only for Unfinished Matches!) */}
+        {p1 && p2 && match.status !== 'COMPLETED' && (
           <div className="p-4 rounded-[22px] bg-[#090D1A]/80 border border-white/15 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-extrabold text-white inline-flex items-center gap-1.5">
@@ -587,7 +636,7 @@ export function MatchRoomModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {isParticipant && match.status !== 'COMPLETED' && !myCheckedInAt && (
+              {isParticipant && !myCheckedInAt && (
                 <button
                   type="button"
                   disabled={busy}
@@ -599,7 +648,7 @@ export function MatchRoomModal({
                 </button>
               )}
 
-              {opponent && (
+              {currentUser && opponent && (
                 <a
                   href={`https://t.me/${opponent.telegram.replace(/^@/, '')}`}
                   target="_blank"
@@ -610,6 +659,17 @@ export function MatchRoomModal({
                   <span>Telegram {opponent.telegram}</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
+              )}
+
+              {!canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setDemoVarOpen(true)}
+                  className="px-4 py-2 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-extrabold text-amber-200 inline-flex items-center gap-1.5"
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  <span>Спробувати демо AI Auto-VAR</span>
+                </button>
               )}
             </div>
           </div>
@@ -915,6 +975,10 @@ export function MatchRoomModal({
           </form>
         )}
       </div>
+      <AutoVarDemoModal
+        open={demoVarOpen}
+        onClose={() => setDemoVarOpen(false)}
+      />
     </ModalDialog>
   );
 }

@@ -42,7 +42,7 @@ import type {
   User,
 } from '@/lib/types';
 import { getTournamentKeyArt } from '@/lib/visual-assets';
-import { ClubCrest } from './ClubCrest';
+import { ClubCrest, getSmartInitials } from './ClubCrest';
 import { DrawCeremonyModal } from './DrawCeremonyModal';
 import {
   NfcIcon,
@@ -225,6 +225,7 @@ export function TournamentHubClient({
     }
   }
 
+  const isSwiss = tournament.format === 'UCL_SWISS';
   const steps: Array<{ key: string; label: string }> = [
     { key: 'REGISTRATION', label: '1. Реєстрація' },
     {
@@ -232,10 +233,22 @@ export function TournamentHubClient({
       label:
         tournament.gameMode === 'KICKOFF_CLUB_DRAFT'
           ? '2. Драфт Клубів'
-          : '2. Посів Кошиків',
+          : isSwiss
+            ? '2. Посів Swiss ЛЧ'
+            : '2. Посів Кошиків',
     },
-    { key: 'GROUP_STAGE', label: '3. Груповий Етап' },
-    { key: 'PLAYOFF', label: '4. Сітка Плей-офф' },
+    {
+      key: 'GROUP_STAGE',
+      label: isSwiss
+        ? `3. Етап Ліги Swiss (${tournament.swissRounds} турів)`
+        : '3. Груповий Етап',
+    },
+    {
+      key: 'PLAYOFF',
+      label: isSwiss
+        ? `4. Плей-офф ТОП-${tournament.qualifiersCount}`
+        : '4. Сітка Плей-офф',
+    },
     { key: 'COMPLETED', label: '5. Нагородження' },
   ];
 
@@ -294,15 +307,14 @@ export function TournamentHubClient({
                 <Calendar className="w-3.5 h-3.5 text-pitch" />
                 <span>{tournament.monthLabel}</span>
               </span>
-              <a
-                href={ZSU_MONOBANK_JAR_URL}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
                 className="px-3.5 py-1 rounded-full text-xs font-extrabold bg-emerald-400/15 hover:bg-emerald-400/25 text-pitch border border-emerald-400/35 backdrop-blur-md inline-flex items-center gap-1.5 transition-colors"
               >
                 <span>🫙 Банка ЗСУ ({ZSU_CHARITY_FUND_NAME})</span>
                 <ExternalLink className="w-3 h-3" />
-              </a>
+              </button>
             </div>
 
             <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-white tracking-[-0.04em]">
@@ -378,7 +390,9 @@ export function TournamentHubClient({
                       className={`h-full rounded-full ${
                         isAnnual ? 'bg-gold' : 'diia-iridescent-bg'
                       }`}
-                      style={{ width: `${Math.max(8, fillPct)}%` }}
+                      style={{
+                        width: `${fillPct === 0 ? 0 : Math.max(4, fillPct)}%`,
+                      }}
                     />
                   </div>
                 </div>
@@ -387,7 +401,12 @@ export function TournamentHubClient({
               <div className="relative z-10 pt-1 flex flex-col sm:flex-row gap-2">
                 {tournament.status === 'REGISTRATION' && (
                   <div className="flex-1">
-                    {isRegistered ? (
+                    {isAnnual ? (
+                      <div className="w-full py-2.5 px-4 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-200 text-xs font-extrabold text-center flex items-center justify-center gap-1.5">
+                        <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>Відбір за рейтингом ТОП-16 сезону</span>
+                      </div>
+                    ) : isRegistered ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="flex-1 py-2.5 px-4 rounded-full bg-emerald-400/15 border border-emerald-400/35 text-pitch text-xs font-extrabold flex items-center justify-center gap-2">
                           <CheckCircle2 className="w-4 h-4" />
@@ -439,15 +458,14 @@ export function TournamentHubClient({
                     <span>Церемонія драфту</span>
                   </button>
                 ) : (
-                  <a
-                    href={ZSU_MONOBANK_JAR_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
                     className="py-2.5 px-4 rounded-full bg-[#10121A]/80 hover:bg-white hover:text-[#09090B] text-white border border-white/15 text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5"
                   >
                     <span>🫙 Банка ЗСУ</span>
                     <ExternalLink className="w-3.5 h-3.5 text-pitch" />
-                  </a>
+                  </button>
                 )}
               </div>
             </HoloCard>
@@ -716,8 +734,8 @@ export function TournamentHubClient({
         </section>
       )}
 
-      {/* 3. NAVIGATION TABS — Monobank / Дія Segmented Capsule (Horizontal swipeable on mobile) */}
-      <div className="flex sm:inline-flex items-center gap-1 p-1.5 rounded-2xl sm:rounded-full bg-[#10121A]/85 border border-white/[0.14] overflow-x-auto no-scrollbar max-w-full">
+      {/* 3. NAVIGATION TABS — Wrapped cleanly on mobile so all tabs (including Pick'em & Prizes) stay 100% visible */}
+      <div className="flex flex-wrap sm:inline-flex items-center gap-1.5 sm:gap-1 p-1.5 rounded-2xl sm:rounded-full bg-[#10121A]/85 border border-white/[0.14] max-w-full">
         <button
           type="button"
           onClick={() => setActiveTab('playoff')}
@@ -843,45 +861,59 @@ export function TournamentHubClient({
             <div className="glass-panel rounded-[30px] p-10 text-center space-y-3">
               <Shuffle className="w-10 h-10 text-sky-300 mx-auto" />
               <h3 className="font-display text-lg font-extrabold text-white">
-                Групи ще не сформовані
+                {isSwiss
+                  ? 'Єдина таблиця Swiss ЛЧ формується зі стартом 1-го туру'
+                  : 'Групи ще не сформовані'}
               </h3>
               <p className="text-sm text-slate-300 max-w-lg mx-auto">
-                Після завершення реєстрації ({participants.length}/
-                {tournament.maxPlayers}) організатор запускає жеребкування по 4
-                кошиках рейтингу, яке автоматично розподіляє гравців у Групи A–D
-                та створює календар матчів.
+                {isSwiss
+                  ? `Після завершення бронювання капсул (${participants.length}/${tournament.maxPlayers}) запускається жеребкування 1-го туру Швейцарської ліги (${tournament.swissRounds} турів без вильоту, ТОП-${tournament.qualifiersCount} виходять у Плей-офф ${tournament.playoffSeriesFormat}).`
+                  : `Після завершення реєстрації (${participants.length}/${tournament.maxPlayers}) організатор запускає жеребкування по 4 кошиках рейтингу, яке автоматично розподіляє гравців у групи та створює календар матчів.`}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <div
+              className={`grid grid-cols-1 ${
+                isSwiss ? '' : 'xl:grid-cols-2'
+              } gap-6`}
+            >
               {groupLetters.map((g) => {
                 const rows = standings[g] || [];
                 const gFixtures = groupMatches.filter((m) => m.groupName === g);
+                const isSwissGroup = isSwiss || g === 'SWISS';
 
                 return (
                   <div
                     key={g}
                     className="glass-panel rounded-[30px] overflow-hidden flex flex-col"
                   >
-                    <div className="px-6 py-4 border-b border-white/[0.1] bg-[#10121A]/65 flex flex-wrap items-center justify-between gap-2">
+                    <div className="px-5 sm:px-6 py-4 border-b border-white/[0.1] bg-[#10121A]/65 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-3">
-                        <span className="w-8 h-8 rounded-full diia-iridescent-bg font-display font-extrabold text-xs text-[#09090B] flex items-center justify-center">
-                          {g}
+                        <span className="w-8 h-8 rounded-full diia-iridescent-bg font-display font-extrabold text-xs text-[#09090B] flex items-center justify-center shrink-0">
+                          {isSwissGroup ? 'ЛЧ' : g}
                         </span>
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="font-display font-extrabold text-sm text-white">
-                              ГРУПА {g}
+                              {isSwissGroup
+                                ? `ЄДИНА ТАБЛИЦЯ SWISS ЛЧ • ${tournament.swissRounds} ТУРІВ`
+                                : `ГРУПА ${g}`}
                             </h3>
                             <span className="px-2 py-0.5 rounded-full text-[0.58rem] font-extrabold uppercase tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/35">
-                              ЛЧ • 2 КОЛА
+                              {isSwissGroup
+                                ? `${tournament.swissRounds} ТУРІВ SWISS`
+                                : 'ЛЧ • 2 КОЛА'}
                             </span>
                             <span className="px-2 py-0.5 rounded-full text-[0.58rem] font-extrabold uppercase tracking-wider bg-emerald-400/15 text-emerald-300 border border-emerald-400/35">
-                              ТОП-2 У ПЛЕЙ-ОФ
+                              {isSwissGroup
+                                ? `ТОП-${tournament.qualifiersCount} У ПЛЕЙ-ОФФ`
+                                : 'ТОП-2 У ПЛЕЙ-ОФФ'}
                             </span>
                           </div>
                           <span className="text-[0.68rem] text-slate-300">
-                            1–2 місця виходять у Плей-офф
+                            {isSwissGroup
+                              ? `1–${tournament.qualifiersCount} місця виходять у Плей-офф ${tournament.playoffSeriesFormat}`
+                              : '1–2 місця та кращі 2-гі за рейтингом виходять у Плей-офф'}
                           </span>
                         </div>
                       </div>
@@ -894,20 +926,20 @@ export function TournamentHubClient({
                       </span>
                     </div>
 
-                    {/* Group Standings Table */}
+                    {/* Standings Table (Mobile compact + Desktop full) */}
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="border-b border-white/[0.08] text-[0.66rem] font-mono uppercase text-slate-300 bg-[#10121A]/45">
-                            <th className="py-3 pl-5 pr-2">#</th>
+                            <th className="py-3 pl-4 sm:pl-5 pr-1.5">#</th>
                             <th className="py-3 px-2">Учасник</th>
-                            <th className="py-3 px-2 text-center">І</th>
-                            <th className="py-3 px-2 text-center">В</th>
-                            <th className="py-3 px-2 text-center">Н</th>
-                            <th className="py-3 px-2 text-center">П</th>
-                            <th className="py-3 px-2 text-center">М&apos;ячі</th>
-                            <th className="py-3 px-2 text-center">РМ</th>
-                            <th className="py-3 pl-2 pr-5 text-right">ОЧК</th>
+                            <th className="py-3 px-1.5 text-center">І</th>
+                            <th className="py-3 px-1.5 text-center hidden sm:table-cell">В</th>
+                            <th className="py-3 px-1.5 text-center hidden sm:table-cell">Н</th>
+                            <th className="py-3 px-1.5 text-center hidden sm:table-cell">П</th>
+                            <th className="py-3 px-1.5 text-center hidden md:table-cell">М&apos;ячі</th>
+                            <th className="py-3 px-1.5 text-center">РМ</th>
+                            <th className="py-3 pl-1.5 pr-4 sm:pr-5 text-right">ОЧК</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/[0.06] text-xs">
@@ -926,7 +958,7 @@ export function TournamentHubClient({
                                     : 'hover:bg-white/[0.03]'
                                 }
                               >
-                                <td className="py-3 pl-5 pr-2 font-mono font-bold">
+                                <td className="py-3 pl-4 sm:pl-5 pr-1.5 font-mono font-bold">
                                   <span
                                     className={`w-6 h-6 rounded-full inline-flex items-center justify-center text-[0.68rem] ${
                                       r.qualifies
@@ -938,18 +970,23 @@ export function TournamentHubClient({
                                   </span>
                                 </td>
                                 <td className="py-3 px-2">
-                                  <div className="flex items-center gap-2.5">
-                                    <ClubCrest club={r.club} size="sm" />
+                                  <div className="flex items-center gap-2 sm:gap-2.5">
+                                    <ClubCrest
+                                      club={r.club}
+                                      nickname={r.nickname}
+                                      badge={r.badge}
+                                      size="sm"
+                                    />
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-1.5">
                                         <Link
                                           href={`/players/${encodeURIComponent(r.nickname)}`}
-                                          className="font-extrabold text-white hover:text-pitch truncate block transition-colors"
+                                          className="font-extrabold text-white hover:text-pitch truncate max-w-[110px] sm:max-w-none block transition-colors"
                                         >
                                           {r.nickname}
                                         </Link>
                                         <span
-                                          className={`px-1.5 py-0.5 rounded-md text-[0.55rem] font-extrabold uppercase tracking-wider shrink-0 border ${
+                                          className={`px-1.5 py-0.5 rounded-md text-[0.55rem] font-extrabold uppercase tracking-wider shrink-0 border hidden sm:inline-block ${
                                             isClub
                                               ? 'bg-amber-400/15 text-amber-300 border-amber-400/35'
                                               : 'bg-cyan-400/15 text-cyan-300 border-cyan-400/35'
@@ -958,32 +995,32 @@ export function TournamentHubClient({
                                           {isClub ? 'КЛУБ' : 'ФАНАТ'}
                                         </span>
                                       </div>
-                                      <div className="text-[0.68rem] text-slate-400 truncate">
+                                      <div className="text-[0.65rem] text-slate-400 truncate">
                                         {r.club ? r.club.name : r.city} •{' '}
                                         {r.platform}
                                       </div>
                                     </div>
                                   </div>
                                 </td>
-                                <td className="py-3 px-2 text-center font-mono text-slate-300 tabular-nums">
+                                <td className="py-3 px-1.5 text-center font-mono text-slate-300 tabular-nums">
                                   {r.played}
                                 </td>
-                                <td className="py-3 px-2 text-center font-mono text-pitch font-bold tabular-nums">
+                                <td className="py-3 px-1.5 text-center font-mono text-pitch font-bold tabular-nums hidden sm:table-cell">
                                   {r.won}
                                 </td>
-                                <td className="py-3 px-2 text-center font-mono text-slate-400 tabular-nums">
+                                <td className="py-3 px-1.5 text-center font-mono text-slate-400 tabular-nums hidden sm:table-cell">
                                   {r.drawn}
                                 </td>
-                                <td className="py-3 px-2 text-center font-mono text-[#FF7A5C] tabular-nums">
+                                <td className="py-3 px-1.5 text-center font-mono text-[#FF7A5C] tabular-nums hidden sm:table-cell">
                                   {r.lost}
                                 </td>
-                                <td className="py-3 px-2 text-center font-mono text-slate-300 tabular-nums">
+                                <td className="py-3 px-1.5 text-center font-mono text-slate-300 tabular-nums hidden md:table-cell">
                                   {r.gf}:{r.ga}
                                 </td>
-                                <td className="py-3 px-2 text-center font-mono text-slate-300 tabular-nums">
+                                <td className="py-3 px-1.5 text-center font-mono text-slate-300 tabular-nums">
                                   {r.gd > 0 ? `+${r.gd}` : r.gd}
                                 </td>
-                                <td className="py-3 pl-2 pr-5 text-right font-mono text-sm font-extrabold text-amber-300 tabular-nums">
+                                <td className="py-3 pl-1.5 pr-4 sm:pr-5 text-right font-mono text-sm font-extrabold text-amber-300 tabular-nums">
                                   {r.points}
                                 </td>
                               </tr>
@@ -993,10 +1030,12 @@ export function TournamentHubClient({
                       </table>
                     </div>
 
-                    {/* Group Fixtures List */}
+                    {/* Group / Swiss Fixtures List */}
                     <div className="p-5 bg-[#10121A]/55 border-t border-white/[0.08] space-y-2.5">
                       <div className="text-[0.68rem] font-mono uppercase tracking-wider text-slate-300">
-                        Матчі групи {g} (натисніть для відкриття VAR-кімнати)
+                        {isSwissGroup
+                          ? 'Матчі туру Ліги Swiss (натисніть для відкриття VAR-кімнати)'
+                          : `Матчі групи ${g} (натисніть для відкриття VAR-кімнати)`}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {gFixtures.map((m) => (
@@ -1118,7 +1157,7 @@ export function TournamentHubClient({
                       className="w-11 h-11 rounded-2xl flex items-center justify-center font-display font-extrabold text-sm text-[#09090B] shrink-0 group-hover:scale-105 transition-transform shadow"
                       style={{ backgroundColor: p.avatarColor }}
                     >
-                      {p.nickname.slice(0, 2).toUpperCase()}
+                      {getSmartInitials(p.nickname)}
                     </div>
                     <div className="min-w-0">
                       <div className="font-display text-sm font-extrabold text-white group-hover:text-pitch truncate transition-colors">
@@ -1149,21 +1188,32 @@ export function TournamentHubClient({
                         </span>
                       )
                     ) : (
-                      <ClubCrest club={null} size="sm" showName />
+                      <ClubCrest
+                        club={null}
+                        nickname={p.nickname}
+                        badge={p.badge}
+                        avatarUrl={p.avatarUrl}
+                        size="sm"
+                        showName
+                      />
                     )}
                   </div>
 
                   <div className="text-[0.68rem] font-mono text-slate-400 flex items-center justify-between pt-1">
                     <span className="truncate">EA: {p.eaId}</span>
-                    <a
-                      href={`https://t.me/${p.telegram.replace(/^@/, '')}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sky-300 hover:underline inline-flex items-center gap-1"
-                    >
-                      <span>{p.telegram}</span>
-                      <ExternalLink className="w-2.5 h-2.5" />
-                    </a>
+                    {currentUser ? (
+                      <a
+                        href={`https://t.me/${p.telegram.replace(/^@/, '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sky-300 hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>{p.telegram}</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    ) : (
+                      <span className="text-slate-500">TG: після входу</span>
+                    )}
                   </div>
 
                   {isAdmin &&
@@ -1282,8 +1332,9 @@ export function TournamentHubClient({
                 <CheckCircle2 className="w-4 h-4 text-pitch shrink-0 mt-0.5" />
                 <span>
                   <strong className="text-white">Система Ліги Чемпіонів:</strong>{' '}
-                  3 очки за перемогу, 1 за нічию. ТОП-2 кожної групи виходять у
-                  сітку Плей-офф.
+                  {isSwiss
+                    ? `3 очки за перемогу, 1 за нічию. ${tournament.swissRounds} турів без вильоту, ТОП-${tournament.qualifiersCount} виходять у Плей-офф ${tournament.playoffSeriesFormat}.`
+                    : '3 очки за перемогу, 1 за нічию. Переможці груп та кращі 2-гі місця виходять у сітку Плей-офф.'}
                 </span>
               </li>
               <li className="flex items-start gap-2">
@@ -1311,17 +1362,35 @@ export function TournamentHubClient({
         {!currentUser ? (
           <div className="space-y-4 text-center">
             <p className="text-sm text-slate-200 leading-relaxed">
-              Для реєстрації в турнірі увійдіть у свій профіль або створіть
-              картку гравця (кнопка <strong>«Увійти / Реєстрація»</strong> у
-              верхній панелі сайту).
+              Для бронювання капсули та участі у турнірі увійдіть у свій БУНКЕР ID
+              або створіть картку гравця за 15 секунд:
             </p>
-            <button
-              type="button"
-              onClick={() => setRegisterModalOpen(false)}
-              className="w-full py-3.5 rounded-full text-xs font-extrabold bg-white text-[#09090B] hover:bg-neutral-200 transition-all"
-            >
-              Зрозуміло
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setRegisterModalOpen(false);
+                  window.dispatchEvent(
+                    new CustomEvent('bunker:open-auth', { detail: { tab: 'login' } })
+                  );
+                }}
+                className="py-3 rounded-full text-xs font-extrabold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-all"
+              >
+                Увійти в БУНКЕР ID
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRegisterModalOpen(false);
+                  window.dispatchEvent(
+                    new CustomEvent('bunker:open-auth', { detail: { tab: 'register' } })
+                  );
+                }}
+                className="py-3 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] hover:brightness-110 transition-all"
+              >
+                ⚡ Швидка реєстрація 15с
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">

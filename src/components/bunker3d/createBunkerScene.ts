@@ -49,6 +49,7 @@ export interface BunkerSceneOptions {
   onSelectPod: (slot: number, pos: [number, number, number], look: [number, number, number]) => void;
   onHoverLandmark?: (label: string | null) => void;
   onSelectLandmark?: (preset: LandmarkPreset) => void;
+  onRegisterFocusPod?: (fn: (slot: number) => void) => void;
 }
 
 const DUEL_SCALE = 1.75;
@@ -443,7 +444,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = isMobileViewport ? 1.12 : 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.domElement.style.touchAction = 'pan-y';
   container.appendChild(renderer.domElement);
@@ -1288,11 +1289,15 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     sb.font = '800 18px monospace';
     sb.fillText(m?.seriesFormat || 'BO3', 512, 274);
 
-    // Bottom ZSU Charity Jar Progress Bar
+    // Bottom ZSU Charity Jar Progress Bar (with crisp drawn UA flag badge)
     const pct = Math.min(100, Math.max(4, jar.progressPct || 22));
+    sb.fillStyle = '#0057B7';
+    sb.fillRect(156, 419, 34, 12);
+    sb.fillStyle = '#FFD700';
+    sb.fillRect(156, 431, 34, 12);
     sb.fillStyle = '#FDE68A';
-    sb.font = '900 27px system-ui, sans-serif';
-    sb.fillText(`🇺🇦 БАНКА ЗСУ (PROJECT UKRAINE): ${jar.balanceUah.toLocaleString('uk-UA')} ₴ (${jar.progressPct}%)`, 512, 434);
+    sb.font = '900 26px system-ui, sans-serif';
+    sb.fillText(`БАНКА ЗСУ (PROJECT UKRAINE): ${jar.balanceUah.toLocaleString('uk-UA')} ₴ (${jar.progressPct}%)`, 532, 434);
 
     sb.fillStyle = 'rgba(255, 255, 255, 0.12)';
     sb.beginPath();
@@ -1342,10 +1347,22 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     tk.fillRect(0, 0, 2048, 5);
     tk.fillStyle = '#00F59B';
     tk.fillRect(0, 107, 2048, 5);
-    tk.font = '900 42px system-ui, sans-serif';
+
+    const drawUaBlock = (x: number) => {
+      tk.fillStyle = '#0057B7';
+      tk.fillRect(x, 36, 42, 20);
+      tk.fillStyle = '#FFD700';
+      tk.fillRect(x, 56, 42, 20);
+    };
+
+    tk.font = '900 38px system-ui, sans-serif';
     tk.fillStyle = '#F8FAFC';
-    const line = `🇺🇦 БАНКА ЗСУ: ${jar.balanceUah.toLocaleString('uk-UA')} ₴   •   ⚔️ BUNKER 1v1 UKRAINE   •   🤖 GEMINI AUTO-VAR   •   `;
-    tk.fillText(line + line, 20, 72);
+    tk.textAlign = 'left';
+    const segment = `БАНКА ЗСУ: ${jar.balanceUah.toLocaleString('uk-UA')} ₴   •   BUNKER 1v1 UKRAINE   •   AI AUTO-VAR`;
+    drawUaBlock(24);
+    tk.fillText(segment, 80, 70);
+    drawUaBlock(1048);
+    tk.fillText(segment, 1104, 70);
     tkTex.needsUpdate = true;
   }
   redrawTicker();
@@ -1697,12 +1714,23 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const varHit = new THREE.Mesh(varHitGeo, hitMat);
   varHit.position.set(24.5, 2.9, 4.5);
   varHit.updateMatrixWorld(true);
-  varHit.userData = { landmark: 'AUTOVAR_BAY' as LandmarkPreset, label: '🤖 Пульт AI Auto-VAR (Gemini 3.8 + 4) — натисніть для огляду' };
+  varHit.userData = { landmark: 'AUTOVAR_BAY' as LandmarkPreset, label: '🤖 Пульт AI Auto-VAR (Gemini Vision OCR) — натисніть для огляду' };
   const stageHit = new THREE.Mesh(stageHitGeo, hitMat);
   stageHit.position.set(0, 1.8, 0);
   stageHit.updateMatrixWorld(true);
   stageHit.userData = { landmark: 'DUEL_STAGE' as LandmarkPreset, label: '⚔️ Центральна сцена Дуелі 1v1 — натисніть для наближення' };
   hitboxes.push(shrineHit, varHit, stageHit);
+
+  opts.onRegisterFocusPod?.((slot: number) => {
+    const meta = podMeta.get(slot);
+    if (!meta) return;
+    opts.orbitOffset.current = { yaw: 0, pitch: 0 };
+    opts.onSelectPod(
+      slot,
+      [meta.pos.x, meta.pos.y, meta.pos.z],
+      [meta.look.x, meta.look.y, meta.look.z]
+    );
+  });
 
   // Dust motes in the light
   const dustCount = 420;

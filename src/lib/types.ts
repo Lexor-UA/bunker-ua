@@ -324,6 +324,44 @@ export interface ReadyPlayerEntry {
   tournamentId: string;
   expiresAt: string;
   note: string;
+  inLiveMatch?: boolean;
+  liveMatchLabel?: string | null;
+}
+
+export interface OpenChallenge {
+  id: string;
+  challengerId: string;
+  challenger: {
+    userId: string;
+    nickname: string;
+    platform: PlatformType;
+    eaId: string;
+    telegram: string;
+    eloRating: number;
+    badge: UserBadge;
+    city: string;
+    avatarColor: string;
+  } | null;
+  acceptedById: string | null;
+  acceptedBy: {
+    userId: string;
+    nickname: string;
+    platform: PlatformType;
+    eaId: string;
+    telegram: string;
+    eloRating: number;
+    badge: UserBadge;
+    city: string;
+    avatarColor: string;
+  } | null;
+  platform: PlatformType | 'ANY';
+  gameMode: GameMode;
+  eloMin: number;
+  eloMax: number;
+  note: string;
+  status: 'OPEN' | 'ACCEPTED' | 'CANCELLED';
+  expiresAt: string;
+  createdAt: string;
 }
 
 export interface EaComplianceSummary {
@@ -355,11 +393,13 @@ export interface PlayerTournamentParticipation {
   prizePoolUah: number;
   monthLabel: string;
   startDate: string;
+  slotNumber: number | null;
   seedPot: number | null;
   groupName: string | null;
   playoffSeedLabel: string | null;
   club: Club | null;
   isChampion: boolean;
+  stageReachedLabel: string;
 }
 
 export interface PlayerProfileData {

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
@@ -32,16 +34,15 @@ export function Footer() {
           </div>
 
           <nav className="flex flex-wrap items-center gap-2.5 text-xs font-extrabold text-slate-200">
-            <a
-              href="https://send.monobank.ua/jar/6aFeFX1Lk2"
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#040814] hover:brightness-110 transition-all shadow-[0_6px_18px_rgba(245,196,81,0.28)]"
             >
               <UaFlag className="w-3.5 h-2.5" />
               <span>Банка ЗСУ</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
-            </a>
+            </button>
             <Link
               href="/tournaments"
               className="px-4 py-2.5 rounded-full bg-[#060E24] hover:bg-[#0D1E4A] border border-sky-400/25 hover:border-sky-400/50 text-white transition-colors"

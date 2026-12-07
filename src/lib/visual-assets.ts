@@ -48,6 +48,24 @@ export function getPlayerPortraitUrl(input: {
   }
 
   const key = (input.nickname || input.id || 'player').toLowerCase();
+
+  // Гарантуємо унікальні портрети для провідних гравців Подіуму / Топ-8 (без дублів!)
+  const signaturePortraits: Record<string, string> = {
+    brs_nederfox: BUNKER_MEDIA.avatarGold,
+    elaizer: BUNKER_MEDIA.avatarEmerald,
+    brs_youngchamp18: BUNKER_MEDIA.avatarCyber,
+    brs_hasfer23: BUNKER_MEDIA.pro1,
+    brs_lunnek1: BUNKER_MEDIA.pro2,
+    grizzy: BUNKER_MEDIA.pro3,
+    nikolay: BUNKER_MEDIA.avatarEmerald,
+    farawayka: BUNKER_MEDIA.pro2,
+    kaap8r: BUNKER_MEDIA.avatarCyber,
+    brs_peltik88: BUNKER_MEDIA.pro3,
+  };
+  if (signaturePortraits[key]) {
+    return signaturePortraits[key];
+  }
+
   let hash = 0;
   for (let i = 0; i < key.length; i++) {
     hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
@@ -63,11 +81,20 @@ export function getPlayerPortraitUrl(input: {
   ];
 
   if (input.badge === 'BROTHERS_CLUB' || (input.eloRating ?? 1200) >= 1400) {
-    const elitePool = [BUNKER_MEDIA.avatarGold, BUNKER_MEDIA.pro1];
+    const elitePool = [
+      BUNKER_MEDIA.avatarGold,
+      BUNKER_MEDIA.pro1,
+      BUNKER_MEDIA.avatarCyber,
+      BUNKER_MEDIA.pro3,
+    ];
     return elitePool[hash % elitePool.length];
   }
   if (input.badge === 'PATRON_ZSU') {
-    const patronPool = [BUNKER_MEDIA.avatarEmerald, BUNKER_MEDIA.pro2];
+    const patronPool = [
+      BUNKER_MEDIA.avatarEmerald,
+      BUNKER_MEDIA.pro2,
+      BUNKER_MEDIA.avatarGold,
+    ];
     return patronPool[hash % patronPool.length];
   }
   return pool[hash % pool.length];

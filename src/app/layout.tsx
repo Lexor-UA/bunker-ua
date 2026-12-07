@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Inter, Manrope } from 'next/font/google';
 import './globals.css';
 import { ensureBackgroundWorkersRunning } from '@/lib/background-workers';
+import { getJarState } from '@/lib/monobank';
 import { getCurrentUser } from '@/lib/session';
 import {
   getActiveMatchForUser,
@@ -57,6 +58,7 @@ export default async function RootLayout({
   const activeMatch = currentUser
     ? getActiveMatchForUser(currentUser.id)
     : null;
+  const jar = getJarState(10);
 
   return (
     <html
@@ -72,6 +74,7 @@ export default async function RootLayout({
           currentUser={currentUser}
           disputedCount={disputed.length}
           activeMatch={activeMatch}
+          jar={jar}
         >
           {children}
         </LayoutChromeGuard>

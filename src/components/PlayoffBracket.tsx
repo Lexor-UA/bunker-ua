@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -11,7 +11,7 @@ import {
   Swords,
   Trophy,
 } from 'lucide-react';
-import type { Match } from '@/lib/types';
+import type { Match, MatchPlayerInfo } from '@/lib/types';
 import { ClubCrest } from './ClubCrest';
 
 interface PlayoffBracketProps {
@@ -270,7 +270,80 @@ export function PlayoffBracket({
   userPicks = {},
   onPickWinner,
 }: PlayoffBracketProps) {
-  const playoffMatches = matches.filter((m) => m.stage === 'PLAYOFF');
+  const rawPlayoffMatches = matches.filter((m) => m.stage === 'PLAYOFF');
+
+  const playoffMatches = useMemo(() => {
+    if (!pickemMode) return rawPlayoffMatches;
+
+    // Збираємо мапу гравців та віртуально прокидаємо обраних у Pick'em переможців у наступні раунди!
+    const playerMap = new Map<string, MatchPlayerInfo>();
+    for (const m of rawPlayoffMatches) {
+      if (m.player1) playerMap.set(m.player1.id, m.player1);
+      if (m.player2) playerMap.set(m.player2.id, m.player2);
+    }
+
+    const cloned = new Map<string, Match>(
+      rawPlayoffMatches.map((m) => [m.id, { ...m }])
+    );
+    const roundRank: Record<string, number> = {
+      PLAY_IN: 0,
+      R16: 1,
+      QF: 2,
+      SF: 3,
+      THIRD: 4,
+      FINAL: 5,
+    };
+    const ordered = Array.from(cloned.values()).sort(
+      (a, b) =>
+        (roundRank[a.playoffRound || 'QF'] ?? 9) -
+          (roundRank[b.playoffRound || 'QF'] ?? 9) ||
+        a.matchOrder - b.matchOrder
+    );
+
+    for (const m of ordered) {
+      const winnerId =
+        m.winnerId ||
+        (m.status !== 'COMPLETED' ? userPicks[m.id] || null : null);
+      if (!winnerId) continue;
+
+      const winnerObj = playerMap.get(winnerId) ?? null;
+      if (m.nextMatchId && m.nextMatchSlot && winnerObj) {
+        const target = cloned.get(m.nextMatchId);
+        if (target && target.status !== 'COMPLETED') {
+          if (m.nextMatchSlot === 1 && !target.player1Id) {
+            target.player1Id = winnerObj.id;
+            target.player1 = winnerObj;
+          } else if (m.nextMatchSlot === 2 && !target.player2Id) {
+            target.player2Id = winnerObj.id;
+            target.player2 = winnerObj;
+          }
+        }
+      }
+
+      if (m.loserNextMatchId && m.loserNextMatchSlot && m.player1 && m.player2) {
+        const loserObj =
+          m.player1.id === winnerId
+            ? m.player2
+            : m.player2.id === winnerId
+              ? m.player1
+              : null;
+        if (loserObj) {
+          const target = cloned.get(m.loserNextMatchId);
+          if (target && target.status !== 'COMPLETED') {
+            if (m.loserNextMatchSlot === 1 && !target.player1Id) {
+              target.player1Id = loserObj.id;
+              target.player1 = loserObj;
+            } else if (m.loserNextMatchSlot === 2 && !target.player2Id) {
+              target.player2Id = loserObj.id;
+              target.player2 = loserObj;
+            }
+          }
+        }
+      }
+    }
+
+    return rawPlayoffMatches.map((m) => cloned.get(m.id) ?? m);
+  }, [rawPlayoffMatches, pickemMode, userPicks]);
 
   if (playoffMatches.length === 0) {
     return (

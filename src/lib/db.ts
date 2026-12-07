@@ -237,11 +237,26 @@ function initSchemaV2(db: SqliteDatabase) {
       UNIQUE(tournament_id, user_id)
     );
 
+    CREATE TABLE IF NOT EXISTS open_challenges (
+      id TEXT PRIMARY KEY,
+      challenger_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      accepted_by_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      platform TEXT NOT NULL DEFAULT 'PS5',
+      game_mode TEXT NOT NULL DEFAULT 'ULTIMATE_TEAM',
+      elo_min INTEGER NOT NULL DEFAULT 1000,
+      elo_max INTEGER NOT NULL DEFAULT 1900,
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'OPEN',
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_v2_participants_trn ON participants(tournament_id);
     CREATE INDEX IF NOT EXISTS idx_v2_matches_trn ON matches(tournament_id);
     CREATE INDEX IF NOT EXISTS idx_v2_matches_status ON matches(status);
     CREATE INDEX IF NOT EXISTS idx_v2_games_match ON match_games(match_id);
     CREATE INDEX IF NOT EXISTS idx_v2_ready_exp ON ready_queue(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_open_challenges_status ON open_challenges(status, expires_at);
   `);
 
   // Strictly run initial seed ONCE using versioned schema_migrations (zero data-wipe bugs!)
@@ -266,6 +281,82 @@ function initSchemaV2(db: SqliteDatabase) {
     db.prepare(
       "INSERT INTO schema_migrations (version, applied_at) VALUES ('v2_128_pods_capacity', ?)"
     ).run(new Date().toISOString());
+  }
+
+  const v3Applied = db
+    .prepare("SELECT version FROM schema_migrations WHERE version = 'v3_audit_fixes_and_challenges_2026_12'")
+    .get();
+  if (!v3Applied) {
+    const nowIso = new Date().toISOString();
+    const exp24h = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    // Fix inverted Group C seeds (Elaizer 13 pts = C1, BRS_Hasfer23 7 pts = C2)
+    db.prepare(
+      "UPDATE participants SET playoff_seed_label = 'C1' WHERE tournament_id = 'trn_oct_2026' AND user_id = 'usr_p10'"
+    ).run();
+    db.prepare(
+      "UPDATE participants SET playoff_seed_label = 'C2' WHERE tournament_id = 'trn_oct_2026' AND user_id = 'usr_p9'"
+    ).run();
+    db.prepare(
+      "UPDATE users SET full_name = 'КЛУБ • Півфіналіст (C1)' WHERE id = 'usr_p10'"
+    ).run();
+    db.prepare(
+      "UPDATE users SET full_name = 'КЛУБ • Півфіналіст (C2)' WHERE id = 'usr_p9'"
+    ).run();
+
+    // Clarify tournament 1 & 2 rules_note to align with actual engine settings (7 rounds UCL Swiss + Top-16 BO3)
+    db.prepare(
+      "UPDATE tournaments SET rules_note = ? WHERE id = 'trn_oct_2026'"
+    ).run(
+      '5 груп (2 кола) • Переможці груп A1–E1 + 3 найкращі 2-гі місця за очками та рейтингом виходять у 1/4 фіналу • 100% внесків на Банку ЗСУ (Project Ukraine) • Нагорода від воїнів ЗСУ 🎖️'
+    );
+    db.prepare(
+      "UPDATE tournaments SET rules_note = ? WHERE id = 'trn_nov_2026'"
+    ).run(
+      'Швейцарська система ЛЧ (7 турів без вильоту) • ТОП-16 виходять у Плей-офф BO3 • Персональні 3D Кібер-Капсули #001–#128 • AI Auto-VAR верифікація фото'
+    );
+
+    const insertChallenge = db.prepare(`
+      INSERT OR IGNORE INTO open_challenges (
+        id, challenger_id, accepted_by_id, platform, game_mode, elo_min, elo_max, note, status, expires_at, created_at
+      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+    `);
+    insertChallenge.run(
+      'chl_seed_1',
+      'usr_p1',
+      'PS5',
+      'ULTIMATE_TEAM',
+      1250,
+      1900,
+      'Шукаю сильний спаринг 1v1 FUT перед Гранд-Фіналом (BO1/BO3)',
+      exp24h,
+      nowIso
+    );
+    insertChallenge.run(
+      'chl_seed_2',
+      'usr_p13',
+      'ANY',
+      'ULTIMATE_TEAM',
+      1150,
+      1650,
+      'Cross-Play спаринг 1v1 • перевірка тактики під Swiss ЛЧ',
+      exp24h,
+      nowIso
+    );
+    insertChallenge.run(
+      'chl_seed_3',
+      'usr_p2',
+      'PS5',
+      'KICKOFF_CLUB_DRAFT',
+      1050,
+      1550,
+      'Швидкий матч 95 OVR Kick-Off (6 хв тайм), хто біля консолі?',
+      exp24h,
+      nowIso
+    );
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, applied_at) VALUES ('v3_audit_fixes_and_challenges_2026_12', ?)"
+    ).run(nowIso);
   }
 }
 

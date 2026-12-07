@@ -33,6 +33,9 @@ export function LeaderboardClient({
   const [platformFilter, setPlatformFilter] = useState<'ALL' | PlatformType>(
     'ALL'
   );
+  const [divisionFilter, setDivisionFilter] = useState<
+    'ALL' | 'ELITE' | 'PRO' | 'CHALLENGER'
+  >('ALL');
 
   const sortedPlayers = useMemo(() => {
     const copy = [...players];
@@ -57,6 +60,10 @@ export function LeaderboardClient({
       if (platformFilter !== 'ALL' && player.platform !== platformFilter) {
         return false;
       }
+      if (divisionFilter !== 'ALL') {
+        const divShort = getEloDivision(player.eloRating).short;
+        if (divShort !== divisionFilter) return false;
+      }
       if (!q) return true;
       return (
         player.nickname.toLowerCase().includes(q) ||
@@ -64,7 +71,7 @@ export function LeaderboardClient({
         player.eaId.toLowerCase().includes(q)
       );
     });
-  }, [sortedPlayers, query, platformFilter]);
+  }, [sortedPlayers, query, platformFilter, divisionFilter]);
 
   return (
     <section className="glass-panel rounded-[32px] border border-white/[0.12] overflow-hidden">
@@ -117,7 +124,30 @@ export function LeaderboardClient({
               ))}
             </div>
 
-            <div className="relative w-full sm:w-60">
+            <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#040814] border border-white/10">
+              {(['ALL', 'ELITE', 'PRO', 'CHALLENGER'] as const).map((divKey) => (
+                <button
+                  key={divKey}
+                  type="button"
+                  onClick={() => setDivisionFilter(divKey)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition ${
+                    divisionFilter === divKey
+                      ? 'bg-amber-400 text-[#040814]'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {divKey === 'ALL'
+                    ? 'Усі див.'
+                    : divKey === 'ELITE'
+                      ? '👑 ELITE'
+                      : divKey === 'PRO'
+                        ? '⚡ PRO'
+                        : '🛡️ CHAL'}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-52">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 aria-label="Пошук гравця"
@@ -200,14 +230,16 @@ export function LeaderboardClient({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-white/[0.08] bg-[#040814]/60 text-[0.68rem] font-mono uppercase tracking-wider text-slate-400">
-                <th className="py-3.5 pl-6 pr-3">#</th>
-                <th className="py-3.5 px-3">Гравець</th>
-                <th className="py-3.5 px-3">Дивізіон ELO</th>
-                <th className="py-3.5 px-3">Місто / Консоль</th>
-                <th className="py-3.5 px-3 text-center">Матчі (Вінрейт)</th>
-                <th className="py-3.5 px-3 text-center">AI Телеметрія</th>
-                <th className="py-3.5 px-3 text-center">Статус</th>
-                <th className="py-3.5 pl-3 pr-6 text-right">
+                <th className="py-3 pl-3 sm:pl-6 pr-2 sm:pr-3">#</th>
+                <th className="py-3 px-2 sm:px-3">Гравець</th>
+                <th className="py-3 px-2 sm:px-3 hidden sm:table-cell">
+                  {boardTab === 'ELO' ? 'Різниця голів' : 'Дивізіон ELO'}
+                </th>
+                <th className="py-3 px-3 hidden lg:table-cell">Місто / Консоль</th>
+                <th className="py-3 px-2 sm:px-3 text-center">Матчі</th>
+                <th className="py-3 px-3 text-center hidden md:table-cell">AI Телеметрія</th>
+                <th className="py-3 px-3 text-center hidden md:table-cell">Статус</th>
+                <th className="py-3 pl-2 pr-3 sm:pr-6 text-right">
                   {boardTab === 'PATRONS'
                     ? 'Донат ЗСУ'
                     : boardTab === 'ELO'
@@ -222,15 +254,18 @@ export function LeaderboardClient({
                 const winRate = Math.round((p.wins / totalGames) * 100);
                 const inTop16 = globalRank <= 16;
                 const div = getEloDivision(p.eloRating);
+                const gd = p.goalsFor - p.goalsAgainst;
+                const isPatron =
+                  p.badge === 'PATRON_ZSU' || p.totalDonatedKopiyky >= 10000;
 
                 return (
                   <tr
                     key={p.id}
                     className="hover:bg-white/[0.03] transition-colors"
                   >
-                    <td className="py-3.5 pl-6 pr-3 font-mono font-extrabold tabular-nums">
+                    <td className="py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-mono font-extrabold tabular-nums">
                       <span
-                        className={`w-7 h-7 rounded-full inline-flex items-center justify-center text-xs ${
+                        className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full inline-flex items-center justify-center text-[11px] sm:text-xs ${
                           globalRank === 1
                             ? 'bg-amber-400 text-[#040814]'
                             : globalRank === 2
@@ -244,10 +279,10 @@ export function LeaderboardClient({
                       </span>
                     </td>
 
-                    <td className="py-3.5 px-3">
+                    <td className="py-3 px-2 sm:px-3">
                       <Link
                         href={`/players/${encodeURIComponent(p.nickname)}`}
-                        className="flex items-center gap-3 group"
+                        className="flex items-center gap-2 sm:gap-3 group"
                       >
                         <PlayerAvatar
                           id={p.id}
@@ -259,29 +294,55 @@ export function LeaderboardClient({
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="font-extrabold text-white group-hover:text-amber-300 truncate transition-colors">
-                            {p.nickname}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-extrabold text-white group-hover:text-amber-300 truncate max-w-[115px] sm:max-w-none transition-colors">
+                              {p.nickname}
+                            </span>
+                            {isPatron && (
+                              <span
+                                title="Меценат ЗСУ (Project Ukraine)"
+                                className="px-1.5 py-0.5 rounded-full bg-sky-400/15 border border-sky-400/35 text-[9px] font-mono font-bold text-sky-200 hidden sm:inline-flex"
+                              >
+                                🎖️ ЗСУ
+                              </span>
+                            )}
                           </div>
                           <div className="text-[10px] font-mono text-slate-400">
-                            EA: {p.eaId}
+                            {p.platform} • {p.eloRating} ELO
                           </div>
                         </div>
                       </Link>
                     </td>
 
-                    <td className="py-3.5 px-3 font-mono text-xs">
-                      <span
-                        style={{ color: div.color }}
-                        className="font-extrabold"
-                      >
-                        {p.eloRating}
-                      </span>{' '}
-                      <span className="text-[10px] text-slate-400">
-                        ({div.short})
-                      </span>
+                    <td className="py-3 px-2 sm:px-3 font-mono text-xs hidden sm:table-cell">
+                      {boardTab === 'ELO' ? (
+                        <span
+                          className={`font-extrabold ${
+                            gd > 0
+                              ? 'text-emerald-300'
+                              : gd < 0
+                                ? 'text-rose-300'
+                                : 'text-slate-300'
+                          }`}
+                        >
+                          {gd > 0 ? `+${gd}` : gd} ({p.goalsFor}:{p.goalsAgainst})
+                        </span>
+                      ) : (
+                        <>
+                          <span
+                            style={{ color: div.color }}
+                            className="font-extrabold"
+                          >
+                            {p.eloRating}
+                          </span>{' '}
+                          <span className="text-[10px] text-slate-400">
+                            ({div.short})
+                          </span>
+                        </>
+                      )}
                     </td>
 
-                    <td className="py-3.5 px-3 text-xs">
+                    <td className="py-3 px-3 text-xs hidden lg:table-cell">
                       <div className="inline-flex items-center gap-2">
                         <UaFlag className="w-3.5 h-2.5" />
                         <span className="text-slate-200">{p.city}</span>
@@ -291,20 +352,20 @@ export function LeaderboardClient({
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-3 text-center font-mono text-xs tabular-nums">
+                    <td className="py-3 px-2 sm:px-3 text-center font-mono text-[11px] sm:text-xs tabular-nums">
                       <span className="font-extrabold text-white">
                         {winRate}%
                       </span>{' '}
-                      <span className="text-slate-400">
-                        ({p.wins}В / {p.losses}П)
+                      <span className="text-slate-400 hidden sm:inline">
+                        ({p.wins}В • {p.draws}Н • {p.losses}П)
                       </span>
                     </td>
 
-                    <td className="py-3.5 px-3 text-center font-mono text-xs text-emerald-300 tabular-nums">
+                    <td className="py-3 px-3 text-center font-mono text-xs text-emerald-300 tabular-nums hidden md:table-cell">
                       xG {p.avgXg.toFixed(1)} • {p.avgPossession}%
                     </td>
 
-                    <td className="py-3.5 px-3 text-center">
+                    <td className="py-3 px-3 text-center hidden md:table-cell">
                       {p.qualifiedAnnual ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.65rem] font-extrabold bg-amber-400/15 text-amber-300 border border-amber-400/35">
                           <Crown className="w-3 h-3" />
@@ -320,20 +381,20 @@ export function LeaderboardClient({
                       )}
                     </td>
 
-                    <td className="py-3.5 pl-3 pr-6 text-right font-mono font-extrabold">
+                    <td className="py-3 pl-2 pr-3 sm:pr-6 text-right font-mono font-extrabold">
                       {boardTab === 'PATRONS' ? (
-                        <span className="text-sm text-emerald-400 tabular-nums">
+                        <span className="text-xs sm:text-sm text-emerald-400 tabular-nums">
                           {Math.round(p.totalDonatedKopiyky / 100).toLocaleString(
                             'uk-UA'
                           )}{' '}
                           ₴
                         </span>
                       ) : boardTab === 'ELO' ? (
-                        <span className="text-sm text-amber-300 tabular-nums">
+                        <span className="text-xs sm:text-sm text-amber-300 tabular-nums">
                           {p.eloRating}
                         </span>
                       ) : (
-                        <span className="text-sm text-amber-300 tabular-nums">
+                        <span className="text-xs sm:text-sm text-amber-300 tabular-nums">
                           {p.seasonPoints}
                         </span>
                       )}

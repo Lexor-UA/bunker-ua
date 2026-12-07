@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   Gamepad2,
+  Lock,
   Send,
   Settings,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import {
 import type { PlatformType, User } from '@/lib/types';
 import { getSmartInitials } from './ClubCrest';
 import { ModalDialog } from './ModalDialog';
+import { UaFlag } from './UaFlag';
 
 interface PlayerPassportActionsProps {
   eaId: string;
@@ -105,6 +107,10 @@ export function PlayerPassportActions({
 
   const cleanTelegramHandle = telegram.replace(/^@/, '').trim();
   const telegramUrl = `https://t.me/${cleanTelegramHandle}`;
+  const maskedTelegram =
+    cleanTelegramHandle.length > 3
+      ? `@${cleanTelegramHandle.slice(0, 3)}***`
+      : '@***_bunker';
 
   async function copyText(text: string, type: 'ea' | 'invite') {
     try {
@@ -211,43 +217,67 @@ export function PlayerPassportActions({
           </span>
         </button>
 
-        <a
-          href={telegramUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="px-3.5 py-3 rounded-2xl bg-[#0D1017]/85 hover:bg-sky-400/15 border border-white/15 hover:border-sky-400/35 flex items-center justify-between gap-2 text-left transition-colors group"
-        >
-          <div className="min-w-0">
-            <div className="text-[0.62rem] font-mono uppercase tracking-wider text-slate-400">
-              Telegram 1v1
+        {currentUser ? (
+          <a
+            href={telegramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3.5 py-3 rounded-2xl bg-[#0D1017]/85 hover:bg-sky-400/15 border border-white/15 hover:border-sky-400/35 flex items-center justify-between gap-2 text-left transition-colors group"
+          >
+            <div className="min-w-0">
+              <div className="text-[0.62rem] font-mono uppercase tracking-wider text-slate-400">
+                Telegram 1v1
+              </div>
+              <div className="text-xs sm:text-sm font-mono font-extrabold text-sky-300 truncate mt-0.5">
+                {telegram}
+              </div>
             </div>
-            <div className="text-xs sm:text-sm font-mono font-extrabold text-sky-300 truncate mt-0.5">
-              {telegram}
+            <span className="w-7 h-7 rounded-xl bg-sky-400/15 text-sky-300 flex items-center justify-center shrink-0">
+              <ExternalLink className="w-3.5 h-3.5" />
+            </span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent('bunker:open-auth', { detail: { tab: 'login' } })
+              )
+            }
+            className="px-3.5 py-3 rounded-2xl bg-[#0D1017]/85 hover:bg-sky-400/15 border border-white/15 hover:border-sky-400/35 flex items-center justify-between gap-2 text-left transition-colors group"
+          >
+            <div className="min-w-0">
+              <div className="text-[0.62rem] font-mono uppercase tracking-wider text-slate-400">
+                Telegram 1v1
+              </div>
+              <div className="text-xs font-mono font-bold text-slate-300 truncate mt-0.5">
+                {maskedTelegram} • Вхід
+              </div>
             </div>
-          </div>
-          <span className="w-7 h-7 rounded-xl bg-sky-400/15 text-sky-300 flex items-center justify-center shrink-0">
-            <ExternalLink className="w-3.5 h-3.5" />
-          </span>
-        </a>
+            <span className="w-7 h-7 rounded-xl bg-white/10 text-amber-300 flex items-center justify-center shrink-0">
+              <Lock className="w-3.5 h-3.5" />
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Row 2: Owner Quick Settings Bar + ZSU Jar OR Visitor Challenge Copy */}
       {canEditProfile && player ? (
         <div className="p-2.5 rounded-2xl bg-[#0D1017]/85 border border-white/15 flex items-center justify-between gap-2">
-          <a
-            href={ZSU_MONOBANK_JAR_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="min-w-0 pl-1.5 group"
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
+            className="min-w-0 pl-1.5 group text-left"
           >
             <div className="text-[0.6rem] font-mono uppercase tracking-wider text-emerald-300 flex items-center gap-1">
               <span>🫙 Спільна Банка ЗСУ</span>
               <ExternalLink className="w-2.5 h-2.5" />
             </div>
-            <div className="text-xs font-bold text-white group-hover:text-pitch truncate mt-0.5 transition-colors">
-              Фонд {ZSU_CHARITY_FUND_NAME} 🇺🇦
+            <div className="text-xs font-bold text-white group-hover:text-pitch truncate mt-0.5 transition-colors inline-flex items-center gap-1.5">
+              <span>Фонд {ZSU_CHARITY_FUND_NAME}</span>
+              <UaFlag className="w-3.5 h-2.5 shrink-0" />
             </div>
-          </a>
+          </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button

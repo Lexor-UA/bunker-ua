@@ -1,9 +1,12 @@
 'use client';
 
-import { useState } from 'react';
-import { BUNKER_MEDIA } from '@/lib/visual-assets';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { buildPersonalizedJarUrl } from '@/lib/monobank-client';
 import type { JarState, User } from '@/lib/types';
+import { BUNKER_MEDIA } from '@/lib/visual-assets';
+import { UaFlag } from './UaFlag';
 
 interface MonobankJarModalProps {
   isOpen: boolean;
@@ -19,13 +22,32 @@ export function MonobankJarModal({
   currentUser,
 }: MonobankJarModalProps) {
   const [amount, setAmount] = useState<number>(100);
+  const [guestNick, setGuestNick] = useState<string>('');
   const [copiedCard, setCopiedCard] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [showMobileQr, setShowMobileQr] = useState(false);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !mounted) return null;
+
+  const effectiveNick =
+    currentUser?.nickname || (guestNick.trim() ? guestNick.trim() : null);
 
   const personalUrl = buildPersonalizedJarUrl(
     jar.jarUrl,
-    currentUser?.nickname ?? null,
+    effectiveNick,
     amount
   );
 
@@ -39,17 +61,29 @@ export function MonobankJarModal({
     personalUrl
   )}`;
 
-  return (
+  function formatCleanDonationNote(rawComment: string, nickname?: string | null) {
+    let clean = rawComment.replace(/^BUNKER\s+/i, '').trim();
+    if (nickname) {
+      const escaped = nickname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      clean = clean.replace(new RegExp(`^${escaped}\\s*[•·-]*\\s*`, 'i'), '').trim();
+    }
+    return clean;
+  }
+
+  const modalContent = (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xl"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Жива Банка Бункера — ЗСУ"
+      className="!mt-0 fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-3 sm:p-4 backdrop-blur-xl"
       onClick={onClose}
     >
       <div
-        className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-amber-400/30 bg-[#07090F]/95 shadow-[0_32px_90px_rgba(0,0,0,0.9)]"
+        className="relative max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-amber-400/30 bg-[#07090F]/95 shadow-[0_32px_90px_rgba(0,0,0,0.9)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Visual Hero Header with ZSU Trophy Photo */}
-        <div className="relative h-48 w-full overflow-hidden">
+        <div className="relative h-44 sm:h-48 w-full overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={BUNKER_MEDIA.zsuTrophy}
@@ -67,27 +101,28 @@ export function MonobankJarModal({
             ✕
           </button>
 
-          <div className="absolute bottom-4 left-6 right-6 flex flex-wrap items-end justify-between gap-3">
+          <div className="absolute bottom-4 left-5 right-5 sm:left-6 sm:right-6 flex flex-wrap items-end justify-between gap-3">
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                🇺🇦 100% на Project Ukraine • ЗСУ
+                <UaFlag className="w-3.5 h-2.5 shrink-0" />
+                <span>100% на Project Ukraine • ЗСУ</span>
               </span>
-              <h2 className="mt-1.5 text-2xl font-black tracking-tight text-white">
+              <h2 className="mt-1.5 text-xl sm:text-2xl font-black tracking-tight text-white">
                 Жива Банка Бункера
               </h2>
             </div>
             <div className="text-right">
-              <div className="font-mono text-2xl font-black text-emerald-400">
+              <div className="font-mono text-xl sm:text-2xl font-black text-emerald-400">
                 {jar.balanceUah.toLocaleString('uk-UA')} ₴
               </div>
-              <div className="text-xs text-slate-300">
+              <div className="text-[11px] sm:text-xs text-slate-300">
                 із цілі {jar.goalUah.toLocaleString('uk-UA')} ₴ ({jar.progressPct}%)
               </div>
             </div>
           </div>
         </div>
 
-        <div className="space-y-5 p-6">
+        <div className="space-y-4 sm:space-y-5 p-4 sm:p-6">
           {/* Progress Bar */}
           <div>
             <div className="h-3 w-full overflow-hidden rounded-full bg-white/10 p-0.5">
@@ -96,17 +131,17 @@ export function MonobankJarModal({
                 style={{ width: `${Math.max(5, jar.progressPct)}%` }}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400">
               <span>Підтримали вже {jar.donorsCount} учасників арени</span>
               <span>
-                Переможець турніру отримує пам’ятну нагороду від воїнів ЗСУ 🎖️
+                Переможець отримує пам’ятний трофей від воїнів ЗСУ 🎖️
               </span>
             </div>
           </div>
 
-          {/* Preset Amounts + QR */}
+          {/* Preset Amounts + Guest Nickname + QR */}
           <div className="grid gap-5 md:grid-cols-[1fr_180px]">
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <div>
                 <label
                   htmlFor="jar-amount-input"
@@ -130,18 +165,29 @@ export function MonobankJarModal({
                     </button>
                   ))}
                 </div>
-                <input
-                  id="jar-amount-input"
-                  name="jarAmount"
-                  type="number"
-                  min={10}
-                  max={50000}
-                  value={amount}
-                  onChange={(e) =>
-                    setAmount(Math.max(10, Number(e.target.value) || 10))
-                  }
-                  className="mt-2.5 w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 font-mono text-sm text-white outline-none focus:border-amber-400"
-                />
+                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    id="jar-amount-input"
+                    name="jarAmount"
+                    type="number"
+                    min={10}
+                    max={50000}
+                    value={amount}
+                    onChange={(e) =>
+                      setAmount(Math.max(10, Number(e.target.value) || 10))
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 font-mono text-sm text-white outline-none focus:border-amber-400"
+                  />
+                  {!currentUser && (
+                    <input
+                      type="text"
+                      value={guestNick}
+                      onChange={(e) => setGuestNick(e.target.value)}
+                      placeholder="Ваш нікнейм (для табло)"
+                      className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    />
+                  )}
+                </div>
               </div>
 
               <div className="rounded-2xl border border-emerald-400/25 bg-emerald-400/5 p-3.5 text-xs text-slate-300">
@@ -151,46 +197,65 @@ export function MonobankJarModal({
                 <p className="mt-1 text-slate-400">
                   Посилання автоматично підставляє коментар{' '}
                   <code className="rounded bg-black/60 px-1.5 py-0.5 text-amber-300">
-                    BUNKER {currentUser?.nickname || 'ВашНік'}
+                    BUNKER {effectiveNick || 'ВашНік'}
                   </code>{' '}
                   — Monobank миттєво підсвітить ваш внесок на LED-табло Бункера!
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-col sm:flex-row gap-2.5">
                 <a
                   href={personalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 px-5 py-3 text-center text-sm font-black text-black shadow-[0_0_25px_rgba(245,196,81,0.35)] transition hover:brightness-110"
+                  className="flex-1 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 px-5 py-3 text-center text-sm font-black text-black shadow-[0_0_25px_rgba(245,196,81,0.35)] transition hover:brightness-110 whitespace-nowrap"
                 >
-                  Поповнити Банку Monobank ({amount} ₴) ↗
+                  Поповнити ({amount} ₴) ↗
                 </a>
                 <button
                   type="button"
                   onClick={copyCard}
-                  className="rounded-2xl border border-white/15 bg-white/5 px-4 py-3 font-mono text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+                  className="rounded-2xl border border-white/15 bg-white/5 px-4 py-3 font-mono text-xs font-semibold text-slate-200 transition hover:bg-white/10 whitespace-nowrap"
                 >
-                  {copiedCard ? '✓ Картку скопійовано' : `💳 ${jar.cardFormatted}`}
+                  {copiedCard ? '✓ Скопійовано' : `💳 ${jar.cardFormatted}`}
                 </button>
               </div>
             </div>
 
-            {/* Scannable QR Box */}
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-center">
-              <div className="overflow-hidden rounded-xl bg-white p-2 shadow-lg">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={qrImgUrl}
-                  alt="QR код Монобанки ЗСУ"
-                  width={140}
-                  height={140}
-                  className="h-[140px] w-[140px]"
-                />
+            {/* Scannable QR Box (Collapsible on narrow phones, always open on md+) */}
+            <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-center flex flex-col items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setShowMobileQr((v) => !v)}
+                className="md:hidden w-full flex items-center justify-between text-xs font-bold text-slate-200 px-1"
+              >
+                <span>QR-код для додатку Monobank</span>
+                {showMobileQr ? (
+                  <ChevronUp className="w-4 h-4 text-amber-300" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-amber-300" />
+                )}
+              </button>
+
+              <div
+                className={`${
+                  showMobileQr ? 'flex mt-3' : 'hidden md:flex'
+                } flex-col items-center justify-center`}
+              >
+                <div className="overflow-hidden rounded-xl bg-white p-2 shadow-lg">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qrImgUrl}
+                    alt="QR код Монобанки ЗСУ"
+                    width={140}
+                    height={140}
+                    className="h-[140px] w-[140px]"
+                  />
+                </div>
+                <span className="mt-2 text-[11px] font-medium text-slate-400">
+                  Скануй смартфоном у Monobank
+                </span>
               </div>
-              <span className="mt-2 text-[11px] font-medium text-slate-400">
-                Скануй смартфоном у додатку Monobank
-              </span>
             </div>
           </div>
 
@@ -201,26 +266,32 @@ export function MonobankJarModal({
                 Останні донати гравців Бункера
               </div>
               <div className="grid max-h-36 gap-2 overflow-y-auto sm:grid-cols-2">
-                {jar.recentDonations.slice(0, 6).map((d) => (
-                  <div
-                    key={d.id}
-                    className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs"
-                  >
-                    <div className="truncate pr-2">
-                      <span className="font-bold text-white">
-                        {d.matchedNickname || d.commentText || 'Гравець Бункера'}
-                      </span>
-                      {d.commentText && d.matchedNickname && (
-                        <span className="ml-1.5 text-[11px] text-slate-400">
-                          • {d.commentText.replace(/^BUNKER\s+/i, '')}
+                {jar.recentDonations.slice(0, 6).map((d) => {
+                  const cleanNote = formatCleanDonationNote(
+                    d.commentText,
+                    d.matchedNickname
+                  );
+                  return (
+                    <div
+                      key={d.id}
+                      className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs"
+                    >
+                      <div className="truncate pr-2">
+                        <span className="font-bold text-white">
+                          {d.matchedNickname || cleanNote || 'Гравець Бункера'}
                         </span>
-                      )}
+                        {d.matchedNickname && cleanNote && (
+                          <span className="ml-1.5 text-[11px] text-slate-400">
+                            • {cleanNote}
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 font-mono font-bold text-emerald-400">
+                        +{d.amountUah} ₴
+                      </span>
                     </div>
-                    <span className="shrink-0 font-mono font-bold text-emerald-400">
-                      +{d.amountUah} ₴
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -228,4 +299,6 @@ export function MonobankJarModal({
       </div>
     </div>
   );
+
+  return createPortal(modalContent, document.body);
 }

@@ -23,6 +23,7 @@ import type {
   Tournament,
   User,
 } from '@/lib/types';
+import { AutoVarDemoModal } from './AutoVarDemoModal';
 import { MatchRoomModal } from './MatchRoomModal';
 import { PlayerAvatar } from './PlayerAvatar';
 import { UaFlag } from './UaFlag';
@@ -68,6 +69,7 @@ export function TelegramMiniAppClient({
     initialUser?.platform || 'PS5'
   );
   const [modalMatch, setModalMatch] = useState<Match | null>(null);
+  const [autoVarDemoOpen, setAutoVarDemoOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // Auto-authenticate inside Telegram WebApp if initData is present
@@ -321,7 +323,7 @@ export function TelegramMiniAppClient({
             <div className="font-display text-lg font-extrabold text-white">
               {openTournament.title}
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <button
                 type="button"
                 disabled={busy}
@@ -329,6 +331,14 @@ export function TelegramMiniAppClient({
                 className="py-3 px-4 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#050811] text-xs font-extrabold"
               >
                 Зайняти капсулу
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutoVarDemoOpen(true)}
+                className="py-3 px-4 rounded-full bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-400/40 text-xs font-extrabold text-emerald-200 inline-flex items-center justify-center gap-1.5"
+              >
+                <Camera className="w-4 h-4 shrink-0" />
+                <span>AI Auto-VAR Демо</span>
               </button>
               <Link
                 href="/"
@@ -465,6 +475,11 @@ export function TelegramMiniAppClient({
         match={modalMatch}
         currentUser={user}
         onClose={() => setModalMatch(null)}
+      />
+
+      <AutoVarDemoModal
+        open={autoVarDemoOpen}
+        onClose={() => setAutoVarDemoOpen(false)}
       />
     </div>
   );

@@ -271,7 +271,7 @@ export function seedDatabaseV2(db: SqliteDatabase) {
     {
       id: 'usr_p9',
       nickname: 'BRS_Hasfer23',
-      fullName: 'КЛУБ • Півфіналіст (C1)',
+      fullName: 'КЛУБ • Півфіналіст (C2)',
       email: 'hasfer23@bunker.ua',
       city: 'Київ',
       platform: 'PS5',
@@ -294,7 +294,7 @@ export function seedDatabaseV2(db: SqliteDatabase) {
     {
       id: 'usr_p10',
       nickname: 'Elaizer',
-      fullName: 'КЛУБ • Півфіналіст (C2)',
+      fullName: 'КЛУБ • Півфіналіст (C1)',
       email: 'elaizer@bunker.ua',
       city: 'Львів',
       platform: 'PS5',
@@ -573,7 +573,7 @@ export function seedDatabaseV2(db: SqliteDatabase) {
     2026,
     'Турнір #1 • LIVE',
     '2026-11-01',
-    'Перший благодійний турнір 1v1 в EA SPORTS FC на підтримку ЗСУ (100% коштів передаємо фонду Project Ukraine, переможець отримує пам’ятну нагороду від воїнів ЗСУ 🎖️). Груповий етап у 2 кола (5 груп A–E) завершено, триває Плей-офф: BRS_Nederfox вже у Гранд-Фіналі (BO3) та чекає на переможця півфіналу BRS_YoungChamp18 vs Elaizer!',
+    '5 груп (2 кола) • Переможці груп A1–E1 + 3 найкращі 2-гі місця за очками та рейтингом виходять у 1/4 фіналу • 100% внесків на Банку ЗСУ (Project Ukraine) • Нагорода від воїнів ЗСУ 🎖️',
     JSON.stringify(MONTHLY_DEFAULT_PRIZES),
     null,
     seedTs
@@ -604,7 +604,7 @@ export function seedDatabaseV2(db: SqliteDatabase) {
     2026,
     'Набір • 3D Трибуна',
     '2026-12-05',
-    'Другий благодійний турнір БУНКЕР UA у форматі сучасної Ліги Чемпіонів УЄФА (Швейцарська таблиця на 5 турів без повторних суперників + ТОП-8 у Плей-офф BO3). Бронюй вільне місце просто в 3D-чаші стадіону, кидай комфортний донат на банку ЗСУ (від 10 ₴) та скануй результати через AI Auto-VAR!',
+    'Швейцарська система ЛЧ (7 турів без вильоту) • ТОП-16 виходять у Плей-офф BO3 • Персональні 3D Кібер-Капсули #001–#128 • AI Auto-VAR верифікація фото',
     JSON.stringify(MONTHLY_DEFAULT_PRIZES),
     null,
     seedTs
@@ -665,8 +665,8 @@ export function seedDatabaseV2(db: SqliteDatabase) {
     { userId: 'usr_p7', pot: 3, group: 'B', seedLabel: null },
     { userId: 'usr_p8', pot: 4, group: 'B', seedLabel: null },
     // Група C
-    { userId: 'usr_p10', pot: 1, group: 'C', seedLabel: 'C2' },
-    { userId: 'usr_p9', pot: 2, group: 'C', seedLabel: 'C1' },
+    { userId: 'usr_p10', pot: 1, group: 'C', seedLabel: 'C1' },
+    { userId: 'usr_p9', pot: 2, group: 'C', seedLabel: 'C2' },
     { userId: 'usr_p11', pot: 3, group: 'C', seedLabel: null },
     { userId: 'usr_p12', pot: 4, group: 'C', seedLabel: null },
     // Група D
@@ -1316,6 +1316,47 @@ export function seedDatabaseV2(db: SqliteDatabase) {
     expIso,
     'Біля консолі, чекаю на запрошення в EA FC',
     now,
+    now
+  );
+
+  // Живі відкриті виклики 1v1 для спаринг-радару
+  const exp24h = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const insertChallenge = db.prepare(`
+    INSERT OR IGNORE INTO open_challenges (
+      id, challenger_id, accepted_by_id, platform, game_mode, elo_min, elo_max, note, status, expires_at, created_at
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+  `);
+  insertChallenge.run(
+    'chl_seed_1',
+    'usr_p1',
+    'PS5',
+    'ULTIMATE_TEAM',
+    1250,
+    1900,
+    'Шукаю сильний спаринг 1v1 FUT перед Гранд-Фіналом (BO1/BO3)',
+    exp24h,
+    now
+  );
+  insertChallenge.run(
+    'chl_seed_2',
+    'usr_p13',
+    'ANY',
+    'ULTIMATE_TEAM',
+    1150,
+    1650,
+    'Cross-Play спаринг 1v1 • перевірка тактики під Swiss ЛЧ',
+    exp24h,
+    now
+  );
+  insertChallenge.run(
+    'chl_seed_3',
+    'usr_p2',
+    'PS5',
+    'KICKOFF_CLUB_DRAFT',
+    1050,
+    1550,
+    'Швидкий матч 95 OVR Kick-Off (6 хв тайм), хто біля консолі?',
+    exp24h,
     now
   );
 }

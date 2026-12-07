@@ -28,6 +28,7 @@ import type {
   MatchPlayerInfo,
   MatchStage,
   MatchStatus,
+  OpenChallenge,
   Participant,
   PickemLeaderboardRow,
   PlatformType,
@@ -504,6 +505,7 @@ export function computeGroupStandings(
     }
 
     // Офіційний багатосторонній тай-брейк (міні-таблиця очних зустрічей)
+    // Застосовується ТІЛЬКИ якщо кожна пара гравців із нічийного блоку вже зіграла між собою!
     const byPoints = new Map<number, Set<string>>();
     for (const r of statsMap.values()) {
       if (!byPoints.has(r.points)) byPoints.set(r.points, new Set());
@@ -514,8 +516,10 @@ export function computeGroupStandings(
       string,
       { pts: number; gd: number; gf: number }
     >();
+    const validMiniTies = new Set<number>();
     for (const [ptsVal, tiedSet] of byPoints.entries()) {
       if (tiedSet.size < 2) continue;
+      const playedPairs = new Set<string>();
       for (const uidItem of tiedSet) {
         miniTableStats.set(`${ptsVal}:${uidItem}`, { pts: 0, gd: 0, gf: 0 });
       }
@@ -529,6 +533,11 @@ export function computeGroupStandings(
           continue;
         }
         if (tiedSet.has(m.player1Id) && tiedSet.has(m.player2Id)) {
+          const pairKey =
+            m.player1Id < m.player2Id
+              ? `${m.player1Id}:${m.player2Id}`
+              : `${m.player2Id}:${m.player1Id}`;
+          playedPairs.add(pairKey);
           const sA = miniTableStats.get(`${ptsVal}:${m.player1Id}`)!;
           const sB = miniTableStats.get(`${ptsVal}:${m.player2Id}`)!;
           sA.gf += m.score1;
@@ -545,16 +554,22 @@ export function computeGroupStandings(
           }
         }
       }
+      const requiredPairs = (tiedSet.size * (tiedSet.size - 1)) / 2;
+      if (playedPairs.size >= requiredPairs) {
+        validMiniTies.add(ptsVal);
+      }
     }
 
     const sorted = Array.from(statsMap.values()).sort((a, b) => {
       if (b.points !== a.points) return b.points - a.points;
-      const miniA = miniTableStats.get(`${a.points}:${a.userId}`);
-      const miniB = miniTableStats.get(`${b.points}:${b.userId}`);
-      if (miniA && miniB) {
-        if (miniB.pts !== miniA.pts) return miniB.pts - miniA.pts;
-        if (miniB.gd !== miniA.gd) return miniB.gd - miniA.gd;
-        if (miniB.gf !== miniA.gf) return miniB.gf - miniA.gf;
+      if (validMiniTies.has(a.points)) {
+        const miniA = miniTableStats.get(`${a.points}:${a.userId}`);
+        const miniB = miniTableStats.get(`${b.points}:${b.userId}`);
+        if (miniA && miniB) {
+          if (miniB.pts !== miniA.pts) return miniB.pts - miniA.pts;
+          if (miniB.gd !== miniA.gd) return miniB.gd - miniA.gd;
+          if (miniB.gf !== miniA.gf) return miniB.gf - miniA.gf;
+        }
       }
       if (b.gd !== a.gd) return b.gd - a.gd;
       if (b.gf !== a.gf) return b.gf - a.gf;
@@ -2583,18 +2598,204 @@ export function listReadyPlayers(tournamentId?: string): ReadyPlayerEntry[] {
         )
         .all(nowIso);
 
-  return rows.map((r) => ({
-    userId: String(r.user_id),
-    nickname: String(r.nickname),
-    platform: String(r.platform) as PlatformType,
-    eaId: String(r.ea_id),
-    telegram: String(r.telegram),
-    eloRating: Number(r.elo_rating ?? 1200),
-    badge: String(r.badge || 'NONE') as UserBadge,
-    tournamentId: String(r.tournament_id),
-    expiresAt: String(r.expires_at),
-    note: String(r.note || ''),
-  }));
+  const playoffRows = db
+    .prepare(
+      `
+      SELECT player1_id, player2_id, playoff_round
+      FROM matches
+      WHERE stage = 'PLAYOFF' AND status IN ('SCHEDULED', 'PENDING_CONFIRM', 'DISPUTED')
+        AND player1_id IS NOT NULL AND player2_id IS NOT NULL
+    `
+    )
+    .all() as Array<{ player1_id: string; player2_id: string; playoff_round: string | null }>;
+
+  const liveUserRounds = new Map<string, string>();
+  for (const pm of playoffRows) {
+    const lbl = pm.playoff_round === 'FINAL' ? 'Гранд-Фінал' : pm.playoff_round === 'SF' ? 'Півфінал 1/2' : 'Плей-офф';
+    liveUserRounds.set(String(pm.player1_id), `⚔️ Готовий до матчу (${lbl})`);
+    liveUserRounds.set(String(pm.player2_id), `⚔️ Готовий до матчу (${lbl})`);
+  }
+
+  return rows.map((r) => {
+    const uidVal = String(r.user_id);
+    const liveLbl = liveUserRounds.get(uidVal) ?? null;
+    return {
+      userId: uidVal,
+      nickname: String(r.nickname),
+      platform: String(r.platform) as PlatformType,
+      eaId: String(r.ea_id),
+      telegram: String(r.telegram),
+      eloRating: Number(r.elo_rating ?? 1200),
+      badge: String(r.badge || 'NONE') as UserBadge,
+      tournamentId: String(r.tournament_id),
+      expiresAt: String(r.expires_at),
+      note: String(r.note || ''),
+      inLiveMatch: Boolean(liveLbl),
+      liveMatchLabel: liveLbl,
+    };
+  });
+}
+
+// ============================================================================
+// Live Open 1v1 Challenges ("Швидкий виклик 1v1 / Спаринг-Радар")
+// ============================================================================
+
+function hydrateChallengeRow(row: Record<string, unknown>, db: ReturnType<typeof getDb>): OpenChallenge {
+  const getUserSummary = (uidVal: string | null) => {
+    if (!uidVal) return null;
+    const u = db
+      .prepare('SELECT id, nickname, platform, ea_id, telegram, elo_rating, badge, city, avatar_color FROM users WHERE id = ?')
+      .get(uidVal) as Record<string, unknown> | undefined;
+    if (!u) return null;
+    return {
+      userId: String(u.id),
+      nickname: String(u.nickname),
+      platform: String(u.platform || 'PS5') as PlatformType,
+      eaId: String(u.ea_id || ''),
+      telegram: String(u.telegram || ''),
+      eloRating: Number(u.elo_rating ?? 1200),
+      badge: String(u.badge || 'NONE') as UserBadge,
+      city: String(u.city || 'Київ'),
+      avatarColor: String(u.avatar_color || '#00F59B'),
+    };
+  };
+
+  return {
+    id: String(row.id),
+    challengerId: String(row.challenger_id),
+    challenger: getUserSummary(String(row.challenger_id)),
+    acceptedById: row.accepted_by_id ? String(row.accepted_by_id) : null,
+    acceptedBy: row.accepted_by_id ? getUserSummary(String(row.accepted_by_id)) : null,
+    platform: String(row.platform || 'PS5') as PlatformType | 'ANY',
+    gameMode: String(row.game_mode || 'ULTIMATE_TEAM') as GameMode,
+    eloMin: Number(row.elo_min ?? 1000),
+    eloMax: Number(row.elo_max ?? 1900),
+    note: String(row.note || ''),
+    status: String(row.status || 'OPEN') as 'OPEN' | 'ACCEPTED' | 'CANCELLED',
+    expiresAt: String(row.expires_at),
+    createdAt: String(row.created_at),
+  };
+}
+
+export function listOpenChallenges(limit = 12): OpenChallenge[] {
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+  let rows = db
+    .prepare(
+      `
+      SELECT * FROM open_challenges
+      WHERE status IN ('OPEN', 'ACCEPTED') AND expires_at > ?
+      ORDER BY
+        CASE status WHEN 'OPEN' THEN 0 ELSE 1 END ASC,
+        created_at DESC
+      LIMIT ?
+    `
+    )
+    .all(nowIso, limit) as Array<Record<string, unknown>>;
+
+  // Keep seeded sparring board active cleanly if demo seed rows expired
+  if (rows.length === 0) {
+    const nextExp = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    db.prepare(
+      "UPDATE open_challenges SET expires_at = ? WHERE id LIKE 'chl_seed_%' AND status = 'OPEN'"
+    ).run(nextExp);
+    rows = db
+      .prepare(
+        `
+        SELECT * FROM open_challenges
+        WHERE status IN ('OPEN', 'ACCEPTED') AND expires_at > ?
+        ORDER BY
+          CASE status WHEN 'OPEN' THEN 0 ELSE 1 END ASC,
+          created_at DESC
+        LIMIT ?
+      `
+      )
+      .all(nowIso, limit) as Array<Record<string, unknown>>;
+  }
+
+  return rows.map((r) => hydrateChallengeRow(r, db));
+}
+
+export function createOpenChallenge(params: {
+  userId: string;
+  platform: PlatformType | 'ANY';
+  gameMode: GameMode;
+  eloMin?: number;
+  eloMax?: number;
+  note?: string;
+}): OpenChallenge[] {
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+  const activeCount = db
+    .prepare(
+      "SELECT COUNT(*) AS cnt FROM open_challenges WHERE challenger_id = ? AND status = 'OPEN' AND expires_at > ?"
+    )
+    .get(params.userId, nowIso) as { cnt: number };
+
+  if (Number(activeCount?.cnt ?? 0) >= 2) {
+    throw new Error('У вас вже є 2 активні відкриті виклики 1v1.');
+  }
+
+  const id = uid('chl');
+  const expIso = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+  const note = (params.note || '').trim().slice(0, 140) || 'Готовий зіграти 1v1 матч просто зараз!';
+  const eloMin = Math.max(800, Math.min(2500, Number(params.eloMin ?? 1000)));
+  const eloMax = Math.max(eloMin, Math.min(2500, Number(params.eloMax ?? 1900)));
+
+  db.prepare(
+    `
+    INSERT INTO open_challenges (
+      id, challenger_id, accepted_by_id, platform, game_mode, elo_min, elo_max, note, status, expires_at, created_at
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+  `
+  ).run(id, params.userId, params.platform, params.gameMode, eloMin, eloMax, note, expIso, nowIso);
+
+  emitRealtimeEvent('ready:update');
+  return listOpenChallenges();
+}
+
+export function acceptOpenChallenge(params: {
+  challengeId: string;
+  userId: string;
+}): OpenChallenge[] {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT * FROM open_challenges WHERE id = ?')
+    .get(params.challengeId) as Record<string, unknown> | undefined;
+  if (!row) {
+    throw new Error('Виклик не знайдено.');
+  }
+  if (String(row.challenger_id) === params.userId) {
+    throw new Error('Не можна прийняти власний виклик.');
+  }
+  if (String(row.status) !== 'OPEN') {
+    throw new Error('Цей виклик вже прийнято іншим гравцем або скасовано.');
+  }
+  db.prepare(
+    "UPDATE open_challenges SET status = 'ACCEPTED', accepted_by_id = ? WHERE id = ?"
+  ).run(params.userId, params.challengeId);
+  emitRealtimeEvent('ready:update');
+  return listOpenChallenges();
+}
+
+export function cancelOpenChallenge(params: {
+  challengeId: string;
+  userId: string;
+  isAdmin?: boolean;
+}): OpenChallenge[] {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT challenger_id FROM open_challenges WHERE id = ?')
+    .get(params.challengeId) as { challenger_id: string } | undefined;
+  if (!row) return listOpenChallenges();
+  if (row.challenger_id !== params.userId && !params.isAdmin) {
+    throw new Error('Ви можете скасувати лише власний виклик.');
+  }
+  db.prepare("UPDATE open_challenges SET status = 'CANCELLED' WHERE id = ?").run(
+    params.challengeId
+  );
+  emitRealtimeEvent('ready:update');
+  return listOpenChallenges();
 }
 
 // ============================================================================
@@ -3032,6 +3233,7 @@ export function getPlayerProfileByNicknameOrId(
       `
       SELECT
         p.id AS participant_id,
+        p.slot_number,
         p.seed_pot,
         p.assigned_club_id,
         p.group_name,
@@ -3055,29 +3257,6 @@ export function getPlayerProfileByNicknameOrId(
     `
     )
     .all(user.id);
-
-  const participations: PlayerTournamentParticipation[] = partRows.map((r) => ({
-    participantId: String(r.participant_id),
-    tournamentId: String(r.tournament_id),
-    tournamentSlug: String(r.tournament_slug),
-    tournamentTitle: String(r.tournament_title),
-    tournamentSubtitle: String(r.tournament_subtitle),
-    cupType: String(r.cup_type) as CupType,
-    format: String(r.format || 'UCL_SWISS') as TournamentFormat,
-    gameMode: String(r.game_mode) as GameMode,
-    status: String(r.status) as TournamentStatus,
-    prizePoolUah: Number(r.prize_pool_uah),
-    monthLabel: String(r.month_label),
-    startDate: String(r.start_date),
-    seedPot: r.seed_pot !== null ? Number(r.seed_pot) : null,
-    groupName: r.group_name ? String(r.group_name) : null,
-    playoffSeedLabel: r.playoff_seed_label
-      ? String(r.playoff_seed_label)
-      : null,
-    club: getClubById(r.assigned_club_id ? String(r.assigned_club_id) : null),
-    isChampion:
-      r.champion_user_id !== null && String(r.champion_user_id) === user.id,
-  }));
 
   const matchRows = db
     .prepare(
@@ -3114,6 +3293,53 @@ export function getPlayerProfileByNicknameOrId(
       });
     }
   }
+
+  const participations: PlayerTournamentParticipation[] = partRows.map((r) => {
+    const tId = String(r.tournament_id);
+    const tMatches = matches.filter((m) => m.tournamentId === tId);
+    const isChampion =
+      r.champion_user_id !== null && String(r.champion_user_id) === user.id;
+    const slotNum = r.slot_number !== null ? Number(r.slot_number) : null;
+    let stageReachedLabel = slotNum ? `Капсула #${String(slotNum).padStart(2, '0')}` : 'Учасник';
+
+    if (isChampion) {
+      stageReachedLabel = '🏆 Чемпіон Кубка';
+    } else if (tMatches.some((m) => m.playoffRound === 'FINAL')) {
+      stageReachedLabel = '👑 Фіналіст';
+    } else if (tMatches.some((m) => m.playoffRound === 'SF' || m.playoffRound === 'THIRD')) {
+      stageReachedLabel = '⚔️ Півфінал 1/2';
+    } else if (tMatches.some((m) => m.playoffRound === 'QF')) {
+      stageReachedLabel = '⚡ Чвертьфінал 1/4';
+    } else if (tMatches.some((m) => m.playoffRound === 'R16')) {
+      stageReachedLabel = '1/8 Фіналу';
+    } else if (r.group_name) {
+      stageReachedLabel = `Група ${String(r.group_name)}`;
+    }
+
+    return {
+      participantId: String(r.participant_id),
+      tournamentId: tId,
+      tournamentSlug: String(r.tournament_slug),
+      tournamentTitle: String(r.tournament_title),
+      tournamentSubtitle: String(r.tournament_subtitle),
+      cupType: String(r.cup_type) as CupType,
+      format: String(r.format || 'UCL_SWISS') as TournamentFormat,
+      gameMode: String(r.game_mode) as GameMode,
+      status: String(r.status) as TournamentStatus,
+      prizePoolUah: Number(r.prize_pool_uah),
+      monthLabel: String(r.month_label),
+      startDate: String(r.start_date),
+      slotNumber: slotNum,
+      seedPot: r.seed_pot !== null ? Number(r.seed_pot) : null,
+      groupName: r.group_name ? String(r.group_name) : null,
+      playoffSeedLabel: r.playoff_seed_label
+        ? String(r.playoff_seed_label)
+        : null,
+      club: getClubById(r.assigned_club_id ? String(r.assigned_club_id) : null),
+      isChampion,
+      stageReachedLabel,
+    };
+  });
 
   return {
     user,

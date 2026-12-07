@@ -81,7 +81,7 @@ export function ClubCrest({
           title={
             nickname
               ? `${nickname} • Ultimate Team 1v1`
-              : 'Ultimate Team / Очікується суперник'
+              : 'Ultimate Team 1v1 • Очікується учасник'
           }
         >
           {portraitSrc ? (
@@ -107,7 +107,7 @@ export function ClubCrest({
               </span>
             </>
           ) : (
-            <span className="font-mono font-extrabold text-slate-400">TBA</span>
+            <span className="font-mono font-extrabold text-sky-300">1v1</span>
           )}
         </span>
         {showName && (

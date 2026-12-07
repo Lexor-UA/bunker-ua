@@ -2,15 +2,15 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   LayoutGrid,
   Radio,
   Swords,
 } from 'lucide-react';
-import type { GroupStandingRow, Match } from '@/lib/types';
+import type { GroupStandingRow, Match, User } from '@/lib/types';
 import { ClubCrest } from './ClubCrest';
+import { MatchRoomModal } from './MatchRoomModal';
 import { PlayoffBracket } from './PlayoffBracket';
 
 interface HomeArenaShowcaseProps {
@@ -18,6 +18,7 @@ interface HomeArenaShowcaseProps {
   tournamentTitle: string;
   matches: Match[];
   standings: Record<string, GroupStandingRow[]>;
+  currentUser?: User | null;
 }
 
 export function HomeArenaShowcase({
@@ -25,10 +26,11 @@ export function HomeArenaShowcase({
   tournamentTitle,
   matches,
   standings,
+  currentUser = null,
 }: HomeArenaShowcaseProps) {
-  const router = useRouter();
   const hasMatches = matches.length > 0;
   const [tab, setTab] = useState<'playoff' | 'groups'>('playoff');
+  const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
 
   const groupNames = Object.keys(standings).sort();
   const lastGroupLetter =
@@ -88,12 +90,12 @@ export function HomeArenaShowcase({
         <div className="space-y-5">
           <PlayoffBracket
             matches={matches}
-            onSelectMatch={() => router.push(`/tournaments/${tournamentSlug}`)}
+            onSelectMatch={(m) => setSelectedMatch(m)}
           />
 
           <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-slate-400">
-              Натисніть на будь-який матч, щоб відкрити сторінку поєдинку.
+              Натисніть на будь-який матч, щоб відкрити VAR-кімнату або телеметрію.
             </span>
             <Link
               href={`/tournaments/${tournamentSlug}`}
@@ -138,9 +140,9 @@ export function HomeArenaShowcase({
                           <th className="py-2 pl-3 pr-1">#</th>
                           <th className="py-2 px-2">Гравець</th>
                           <th className="py-2 px-1.5 text-center">І</th>
-                          <th className="py-2 px-1.5 text-center">В</th>
+                          <th className="py-2 px-1.5 text-center hidden sm:table-cell">В</th>
                           <th className="py-2 px-1.5 text-center">М&apos;ячі</th>
-                          <th className="py-2 pl-1.5 pr-3 text-right">О</th>
+                          <th className="py-2 pl-1.5 pr-3 text-right">ОЧК</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.04]">
@@ -173,7 +175,7 @@ export function HomeArenaShowcase({
                               <td className="py-2.5 px-1.5 text-center font-mono text-slate-300">
                                 {r.played}
                               </td>
-                              <td className="py-2.5 px-1.5 text-center font-mono text-emerald-400 font-bold">
+                              <td className="py-2.5 px-1.5 text-center font-mono text-emerald-400 font-bold hidden sm:table-cell">
                                 {r.won}
                               </td>
                               <td className="py-2.5 px-1.5 text-center font-mono text-slate-400 text-[0.68rem]">
@@ -194,6 +196,11 @@ export function HomeArenaShowcase({
           </div>
         </div>
       )}
+      <MatchRoomModal
+        match={selectedMatch}
+        currentUser={currentUser}
+        onClose={() => setSelectedMatch(null)}
+      />
     </section>
   );
 }

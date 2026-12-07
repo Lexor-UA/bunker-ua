@@ -105,16 +105,15 @@ export function TournamentsCatalogClient({
               </p>
             </div>
 
-            <a
-              href={ZSU_MONOBANK_JAR_URL}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
               className="px-6 py-3.5 rounded-full text-xs sm:text-sm font-black bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#040814] hover:brightness-110 transition-all shadow-[0_12px_28px_rgba(245,196,81,0.35)] inline-flex items-center gap-2 self-start lg:self-auto shrink-0"
             >
               <UaFlag className="w-3.5 h-2.5 shrink-0" />
               <span>Банка ЗСУ ({jarBalanceUah.toLocaleString('uk-UA')} ₴)</span>
               <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            </button>
           </div>
         </div>
 
@@ -210,18 +209,16 @@ export function TournamentsCatalogClient({
                     </span>
                   </div>
 
-                  {/* Floating 3D Trophy Render */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={
-                      isLive
-                        ? BUNKER_MEDIA.trophyEmeraldPng
-                        : BUNKER_MEDIA.trophyGoldPng
-                    }
-                    alt=""
-                    aria-hidden="true"
-                    className="absolute bottom-2 right-5 h-20 w-20 object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.85)]"
-                  />
+                  {/* Floating 3D Trophy Render (Monthly live tournament accent only — avoid cluttering future registrations) */}
+                  {isLive && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={BUNKER_MEDIA.trophyEmeraldPng}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute bottom-2 right-5 h-20 w-20 object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.85)]"
+                    />
+                  )}
                 </div>
 
                 <div className="p-6 sm:p-7 space-y-5 flex-1 flex flex-col justify-between">
@@ -265,7 +262,9 @@ export function TournamentsCatalogClient({
                     <div className="h-2 rounded-full bg-white/10 overflow-hidden">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-sky-400 to-amber-300"
-                        style={{ width: `${Math.max(8, progressPct)}%` }}
+                        style={{
+                          width: `${progressPct === 0 ? 0 : Math.max(4, progressPct)}%`,
+                        }}
                       />
                     </div>
 

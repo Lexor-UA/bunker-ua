@@ -3,20 +3,27 @@ import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowRight,
+  Bot,
   CheckCircle2,
+  Crown,
   ExternalLink,
+  Gift,
   HeartHandshake,
   Scale,
   ShieldCheck,
   Shuffle,
+  Sparkles,
   Trophy,
 } from 'lucide-react';
 import {
+  EA_OFFICIAL_DISCLAIMER_EN,
+  EA_OFFICIAL_DISCLAIMER_UA,
   ZSU_CHARITY_FUND_NAME,
   ZSU_MONOBANK_CARD,
   ZSU_MONOBANK_JAR_URL,
 } from '@/lib/constants';
 import { HoloCard } from '@/components/HoloCard';
+import { RulesActionButtons } from '@/components/RulesActionButtons';
 import { MonoPrizeJarSvg, UaFlag } from '@/components/UaFlag';
 
 export const dynamic = 'force-dynamic';
@@ -30,48 +37,36 @@ export default function RulesAndCompliancePage() {
           <div className="space-y-3">
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-xs font-bold text-white">
               <UaFlag className="w-3.5 h-2.5" />
-              <span>Офіційний регламент • BUNKER FC 1v1</span>
+              <span>Офіційний регламент • Cyber Vault OS 2.0</span>
             </div>
 
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white tracking-[-0.03em]">
               Правила турніру та{' '}
-              <span className="diia-gradient-text">підтримка ЗСУ</span>
+              <span className="text-gradient-gold">підтримка ЗСУ</span>
             </h1>
 
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-              Змагання проходять у форматі{' '}
+              BUNKER FC 1v1 поєднує формати{' '}
               <strong className="text-white">
-                Ліги Чемпіонів (групи у 2 кола + сітка Плей-офф)
-              </strong>{' '}
-              із вільним графіком матчів за домовленістю в Telegram. Усі 100%
-              благодійних внесків передаємо фонду{' '}
-              <strong className="text-white">{ZSU_CHARITY_FUND_NAME}</strong>, а
-              переможець отримує{' '}
-              <strong className="text-gold">
-                пам’ятний трофей від воїнів ЗСУ
+                Ліги Чемпіонів (Швейцарська система на 7 турів або групи у 2
+                кола + Плей-офф BO3)
               </strong>
-              .
+              , миттєве суддівство{' '}
+              <strong className="text-emerald-300">AI Auto-VAR</strong> та 100%
+              цільові благодійні внески на{' '}
+              <strong className="text-white">{ZSU_CHARITY_FUND_NAME}</strong>.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <Link
               href="/tournaments/november-cup-2026"
-              className="px-6 py-3.5 rounded-full text-xs sm:text-sm font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#040814] hover:brightness-110 transition-all inline-flex items-center gap-2"
+              className="px-6 py-3 rounded-full text-xs sm:text-sm font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#040814] hover:brightness-110 transition-all inline-flex items-center gap-2"
             >
               <span>Подати заявку на Турнір #2</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
-            <a
-              href={ZSU_MONOBANK_JAR_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-5 py-3.5 rounded-full text-xs sm:text-sm font-extrabold bg-white/[0.07] hover:bg-white/[0.14] border border-white/15 text-white transition-colors inline-flex items-center gap-2"
-            >
-              <UaFlag className="w-3.5 h-2.5 shrink-0" />
-              <span>Відкрити Банку ЗСУ</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
+            <RulesActionButtons />
           </div>
         </div>
 
@@ -90,8 +85,9 @@ export default function RulesAndCompliancePage() {
                 від <span className="text-gold">10 ₴</span>
               </div>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Кожен учасник донатить скільки хоче і може. Звіт про переказ
-                100% коштів публікується у Telegram-спільноті.
+                Добровільні цільові благодійні внески на статутну підтримку ЗСУ
+                (Project Ukraine). Усі перекази відкрито відображаються на табло
+                Арени.
               </p>
             </div>
 
@@ -121,24 +117,24 @@ export default function RulesAndCompliancePage() {
         </HoloCard>
       </section>
 
-      {/* 2. TWO CLEAR RULES BLOCKS: FORMAT & MATCH ROOM */}
+      {/* 2. FORMATS & EA FC LOBBY RULES */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="glass-panel rounded-[32px] border border-white/[0.1] p-7 sm:p-8 space-y-5">
           <div className="flex items-center gap-2.5 text-white font-display text-xl font-extrabold">
             <Shuffle className="w-5 h-5 text-sky-300" />
-            <h2>Формат турніру: Групи та Плей-офф</h2>
+            <h2>Формати змагань: Швейцарка ЛЧ & Групи</h2>
           </div>
 
           <div className="space-y-3.5 text-xs sm:text-sm text-slate-300">
             <div className="p-4 rounded-2xl bg-[#040A18]/75 border border-white/[0.08] flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-gold shrink-0 mt-0.5" />
+              <Sparkles className="w-5 h-5 text-sky-300 shrink-0 mt-0.5" />
               <div>
                 <strong className="text-white block mb-0.5">
-                  Автоматичний посів груп
+                  Швейцарська система ЛЧ (до 128 капсул)
                 </strong>
-                Учасники розподіляються на групи, де грають по 2 матчі з кожним
-                суперником (вдома та на виїзді). Перемога — 3 очки, нічия — 1
-                очко.
+                Усі учасники грають 7 турів без вильоту з різними суперниками
+                по силі (перемога = 3 очки, нічия = 1 очко). ТОП-16 загальної
+                таблиці виходять у Плей-офф BO3.
               </div>
             </div>
 
@@ -146,21 +142,21 @@ export default function RulesAndCompliancePage() {
               <CheckCircle2 className="w-5 h-5 text-gold shrink-0 mt-0.5" />
               <div>
                 <strong className="text-white block mb-0.5">
-                  Вільний графік у Telegram
+                  Груповий етап у 2 кола + Вільний графік
                 </strong>
-                Про день і час гри учасники домовляються між собою напряму в
-                Telegram (бажано зіграти матчі групи протягом тижня).
+                У групових кубках пари грають вдома та на виїзді, узгоджуючи
+                час напряму в Telegram або через живий статус «Біля консолі».
               </div>
             </div>
 
             <div className="p-4 rounded-2xl bg-[#040A18]/75 border border-white/[0.08] flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-gold shrink-0 mt-0.5" />
+              <Crown className="w-5 h-5 text-gold shrink-0 mt-0.5" />
               <div>
                 <strong className="text-white block mb-0.5">
-                  Сітка Плей-офф на виліт
+                  Динамічний ELO & Очки Сезону (Гранд-Фінал ТОП-16)
                 </strong>
-                Найкращі гравці з груп виходять в 1/4 фіналу, Півфінали та
-                Гранд-Фінал за головний трофей від воїнів ЗСУ.
+                За перемоги й призові місця гравці отримують очки Сезону для
+                відбору в Підсумковий Гранд-Фінал ТОП-16 України.
               </div>
             </div>
           </div>
@@ -169,7 +165,7 @@ export default function RulesAndCompliancePage() {
         <div className="glass-panel rounded-[32px] border border-white/[0.1] p-7 sm:p-8 space-y-5">
           <div className="flex items-center gap-2.5 text-white font-display text-xl font-extrabold">
             <Scale className="w-5 h-5 text-gold" />
-            <h2>Налаштування матчу та чесна гра</h2>
+            <h2>Налаштування лобі EA SPORTS FC 26 / FC 27</h2>
           </div>
 
           <div className="space-y-3.5 text-xs sm:text-sm text-slate-300">
@@ -177,21 +173,28 @@ export default function RulesAndCompliancePage() {
               <Trophy className="w-5 h-5 text-gold shrink-0 mt-0.5" />
               <div>
                 <strong className="text-white block mb-0.5">
-                  Параметри лобі EA SPORTS FC
+                  Ultimate Team 1v1 vs Kick-Off 95 OVR (Cross-Play)
                 </strong>
-                Режим Online Friendlies / Ultimate Team 1v1 (Cross-Play PS5 /
-                PC / Xbox), тривалість тайму — 6 хвилин, швидкість гри — Normal.
+                Режим фіксується сторінкою конкретного турніру: або{' '}
+                <strong className="text-white">Ultimate Team 1v1</strong>{' '}
+                (власний склад FUT), або{' '}
+                <strong className="text-white">
+                  Online Friendlies / 95 OVR Рівні склади
+                </strong>
+                . Тайм — 6 хвилин, швидкість — Normal, керування — Tactical /
+                Competitive.
               </div>
             </div>
 
             <div className="p-4 rounded-2xl bg-[#040A18]/75 border border-white/[0.08] flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+              <Bot className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
               <div>
                 <strong className="text-white block mb-0.5">
-                  Фіксація результату
+                  Фіксація результату через AI Auto-VAR + SHA-256
                 </strong>
-                Після фінального свистка гравці роблять скріншот рахунку та
-                вносять результат у Кімнаті матчу на сайті або в Telegram-групі.
+                Після фінального свистка гравці завантажують скріншот у Кімнаті
+                матчу. Gemini Vision зчитує рахунок, xG, удари й володіння;
+                повторні/підроблені фото блокуються криптохешем SHA-256.
               </div>
             </div>
 
@@ -201,12 +204,46 @@ export default function RulesAndCompliancePage() {
                 <strong className="text-white block mb-0.5">
                   Розрив з&apos;єднання та арбітраж
                 </strong>
-                У разі дисконнекту дограються хвилини, що залишилися, зі
-                збереженням поточного рахунку. Спірні моменти вирішує
-                організатор турніру.
+                У разі дисконекту дограються лише хвилини, що залишилися, зі
+                збереженням поточного рахунку та вилучень. Спірні ситуації
+                розглядає AI-Арбітр і Головний Суддя Бункера.
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* 3. LEGAL TRANSPARENCY, NON-CASH PRIZES & PUBLIC OFFER */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="glass-panel rounded-[32px] border border-emerald-400/25 p-7 sm:p-8 space-y-4">
+          <div className="flex items-center gap-2.5 text-white font-display text-xl font-extrabold">
+            <Gift className="w-5 h-5 text-emerald-300" />
+            <h2>Негрошові призи та податкова чистота (ст. 165.1.39 ПКУ)</h2>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            Усі нагороди та подарункові сертифікати партнерів (картки
+            поповнення PSN, Rozetka, геймерські девайси та сувеніри від ЗСУ)
+            вручаються виключно у негрошовій формі. Згідно з пп. 165.1.39
+            Податкового кодексу України негрошові призи вартістю до{' '}
+            <strong className="text-emerald-300">2 161,75 ₴</strong> не
+            обкладаються ПДФО та військовим збором.
+          </p>
+        </div>
+
+        <div className="glass-panel rounded-[32px] border border-white/[0.1] p-7 sm:p-8 space-y-4">
+          <div className="flex items-center gap-2.5 text-white font-display text-xl font-extrabold">
+            <ShieldCheck className="w-5 h-5 text-sky-300" />
+            <h2>Публічна оферта та EA Community Guidelines</h2>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            Усі внески на турніри є добровільними цільовими благодійними
+            пожертвами на користь ЗСУ (Project Ukraine) та не є азартними іграми
+            чи парі. Платформа дотримується вимог{' '}
+            <span className="text-white font-semibold">
+              {EA_OFFICIAL_DISCLAIMER_EN}
+            </span>{' '}
+            — {EA_OFFICIAL_DISCLAIMER_UA}
+          </p>
         </div>
       </section>
     </div>
