@@ -232,6 +232,139 @@ export function createFloorRoughnessTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Tangent-space normal map for obsidian bunker deck floor plates: beveled expansion joints,
+ * diagonal structural micro-ribs, flush titanium corner bolts, and fine brushed metal grain.
+ */
+export function createStudioDeckNormalTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const seed = { v: 9817 };
+
+  // Flat tangent-space normal (0, 0, 1) -> rgb(128, 128, 255)
+  ctx.fillStyle = 'rgb(128,128,255)';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle anisotropic brushed titanium micro-grain
+  for (let i = 0; i < 1200; i++) {
+    const x = rand(seed) * size;
+    const y = rand(seed) * size;
+    ctx.fillStyle = rand(seed) > 0.5 ? 'rgba(146,132,255,0.12)' : 'rgba(110,124,255,0.12)';
+    ctx.fillRect(x, y, 8, 1);
+  }
+
+  // Subtle diagonal technical panel micro-ribs inside plate centers
+  ctx.strokeStyle = 'rgba(140,140,255,0.35)';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < size; y += 64) {
+    for (let x = 0; x < size; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x + 14, y + 14);
+      ctx.lineTo(x + 50, y + 50);
+      ctx.stroke();
+    }
+  }
+
+  // Crisp beveled expansion seams at 64px plate grid (highlight ridge + shadow groove)
+  for (let p = 0; p < size; p += 64) {
+    ctx.fillStyle = 'rgb(172,128,255)';
+    ctx.fillRect(p, 0, 1.5, size);
+    ctx.fillStyle = 'rgb(84,128,255)';
+    ctx.fillRect(p + 1.5, 0, 1.5, size);
+
+    ctx.fillStyle = 'rgb(128,172,255)';
+    ctx.fillRect(0, p, size, 1.5);
+    ctx.fillStyle = 'rgb(128,84,255)';
+    ctx.fillRect(0, p + 1.5, size, 1.5);
+  }
+
+  // Recessed corner titanium bolt dimples
+  for (let y = 0; y < size; y += 64) {
+    for (let x = 0; x < size; x += 64) {
+      for (const [ox, oy] of [
+        [7, 7],
+        [57, 7],
+        [7, 57],
+        [57, 57],
+      ] as const) {
+        ctx.fillStyle = 'rgb(96,96,245)';
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgb(164,164,255)';
+        ctx.beginPath();
+        ctx.arc(x + ox - 0.6, y + oy - 0.6, 1.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+/**
+ * Custom dual-tone broadcast studio environment scene for one-shot PMREM baking
+ * (warm 24K gold key softboxes + cool cyber-cyan rim panels + obsidian studio dome).
+ */
+export function buildBunkerStudioEnvScene(): { scene: THREE.Scene; dispose: () => void } {
+  const envScene = new THREE.Scene();
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+
+  const domeGeo = new THREE.SphereGeometry(30, 24, 16);
+  const domeMat = new THREE.MeshBasicMaterial({ color: '#060a14', side: THREE.BackSide });
+  geos.push(domeGeo);
+  mats.push(domeMat);
+  envScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+  const panels: Array<{
+    pos: [number, number, number];
+    rot: [number, number, number];
+    size: [number, number];
+    hex: string;
+    mult: number;
+  }> = [
+    { pos: [0, 22, 4], rot: [Math.PI / 2, 0, 0], size: [16, 16], hex: '#ffe2a8', mult: 4.2 },
+    { pos: [0, 14, -24], rot: [0, 0, 0], size: [18, 8], hex: '#f5a623', mult: 3.8 },
+    { pos: [0, 16, 24], rot: [0, Math.PI, 0], size: [16, 7], hex: '#e2f1ff', mult: 3.2 },
+    { pos: [-24, 11, 0], rot: [0, Math.PI / 2, 0], size: [18, 6], hex: '#ffb340', mult: 3.6 },
+    { pos: [24, 11, 0], rot: [0, -Math.PI / 2, 0], size: [18, 6], hex: '#38bdf8', mult: 3.8 },
+    { pos: [-14, 17, -14], rot: [Math.PI / 4, Math.PI / 4, 0], size: [10, 4], hex: '#fde68a', mult: 3.0 },
+    { pos: [14, 17, -14], rot: [Math.PI / 4, -Math.PI / 4, 0], size: [10, 4], hex: '#60a5fa', mult: 3.2 },
+    { pos: [0, -12, 0], rot: [-Math.PI / 2, 0, 0], size: [14, 10], hex: '#00f59b', mult: 2.0 },
+  ];
+
+  for (const p of panels) {
+    const geo = new THREE.PlaneGeometry(p.size[0], p.size[1]);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(p.hex).multiplyScalar(p.mult),
+      side: THREE.DoubleSide,
+    });
+    geos.push(geo);
+    mats.push(mat);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
+    mesh.rotation.set(p.rot[0], p.rot[1], p.rot[2]);
+    envScene.add(mesh);
+  }
+
+  return {
+    scene: envScene,
+    dispose: () => {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+    },
+  };
+}
+
 export function createSoftShadowTexture(): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
@@ -404,9 +537,9 @@ export function createBunkerMaterials(isMobile = false): BunkerMaterials {
       flatShading: true,
     }),
     marble: new THREE.MeshStandardMaterial({
-      color: '#151920',
-      roughness: 0.26,
-      metalness: 0.12,
+      color: '#111622',
+      roughness: 0.22,
+      metalness: 0.34,
     }),
     glass: new THREE.MeshStandardMaterial({
       color: '#d9ecff',

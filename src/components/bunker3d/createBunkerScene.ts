@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -10,6 +9,7 @@ import {
   batchStaticMeshes,
   buildArticulatedEsportsPlayer,
   buildBroadcastSwitcher,
+  buildBunkerStudioEnvScene,
   buildCurvedMonitor,
   buildGamingChair,
   buildGamingDesk,
@@ -21,6 +21,7 @@ import {
   createBunkerMaterials,
   createConcreteTexture,
   createFloorRoughnessTexture,
+  createStudioDeckNormalTexture,
   disposeModelCache,
   ledMaterial,
   poseEsportsPlayerSeated,
@@ -495,12 +496,13 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
           : 'ULTRA';
   opts.onResolvedQuality?.(effectiveQuality);
 
+  let drsScale = 1.0;
   const bloomEnabled = effectiveQuality === 'ULTRA';
   const computeCappedPixelRatio = (w: number, h: number): number => {
     const rawDpr = Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.85 : 1.5);
     const maxPixels = effectiveQuality === 'ECO' ? 1_850_000 : 2_300_000;
     const areaScale = Math.min(1, Math.sqrt(maxPixels / Math.max(1, w * h * rawDpr * rawDpr)));
-    return Math.max(0.85, rawDpr * areaScale);
+    return Math.max(0.72, rawDpr * areaScale * drsScale);
   };
 
   let renderer: THREE.WebGLRenderer;
@@ -551,10 +553,12 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     composer.addPass(new OutputPass());
   }
 
+  const studioEnv = buildBunkerStudioEnvScene();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const envTex = pmrem.fromScene(studioEnv.scene, 0.035).texture;
+  studioEnv.dispose();
   scene.environment = envTex;
-  scene.environmentIntensity = bloomEnabled ? 0.34 : 0.52;
+  scene.environmentIntensity = bloomEnabled ? 0.72 : 0.92;
   pmrem.dispose();
 
   const texLoader = new THREE.TextureLoader();
@@ -621,6 +625,9 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const floorRoughTex = createFloorRoughnessTexture();
   floorRoughTex.repeat.set(18, 18);
   floorRoughTex.anisotropy = maxAniso;
+  const floorNormalTex = createStudioDeckNormalTexture();
+  floorNormalTex.repeat.set(20, 20);
+  floorNormalTex.anisotropy = maxAniso;
   const wallTex = createConcreteTexture('wall');
   wallTex.repeat.set(12, 2);
   wallTex.anisotropy = maxAniso;
@@ -631,16 +638,16 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   studioBackdropTex.colorSpace = THREE.SRGBColorSpace;
   studioBackdropTex.minFilter = THREE.LinearMipmapLinearFilter;
   studioBackdropTex.anisotropy = maxAniso;
-  disposables.push(floorTex, floorRoughTex, wallTex, studioBackdropTex);
+  disposables.push(floorTex, floorRoughTex, floorNormalTex, wallTex, studioBackdropTex);
 
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
     roughnessMap: floorRoughTex,
-    bumpMap: effectiveQuality === 'ECO' ? null : floorTex,
-    bumpScale: 0.014,
-    color: '#b5c2d6',
-    roughness: 0.64,
-    metalness: 0.24,
+    normalMap: floorNormalTex,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    color: '#7c8ba3',
+    roughness: 0.44,
+    metalness: 0.36,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     map: wallTex,
@@ -873,6 +880,80 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   makeTerrace(33.4, 40.4, 5.75, Math.PI * 0.03, Math.PI * 0.97, emeraldLed);
   makeTerrace(40.4, 48.0, 8.45, -Math.PI * 0.02, Math.PI * 1.02, amberLed);
 
+  // Armored C-Bowl Bulkhead End-Walls on all 8 exposed terrace wing cuts (merged in 1 draw call!)
+  const bulkheadSpecs: Array<[number, number, number, number, number, THREE.Material]> = [
+    [21.4, 26.8, 1.25, -Math.PI * 0.12, -Math.PI * 0.88, amberLed],
+    [26.8, 33.4, 3.35, -Math.PI * 0.08, -Math.PI * 0.92, blueLed],
+    [33.4, 40.4, 5.75, -Math.PI * 0.03, -Math.PI * 0.97, emeraldLed],
+    [40.4, 48.0, 8.45, Math.PI * 0.02, -Math.PI * 1.02, amberLed],
+  ];
+  for (const [innerR, outerR, h, angRight, angLeft, bLed] of bulkheadSpecs) {
+    const rMid = (innerR + outerR) * 0.5;
+    const radialSpan = outerR - innerR - 0.26;
+    const panelH = Math.max(0.7, h - 0.14);
+    const slabGeo = rbox(0.22, panelH, radialSpan, 0.04, 1);
+    const ribGeo = rbox(0.28, panelH + 0.06, 0.24, 0.03, 1);
+    const ledStripGeo = rbox(0.06, 0.07, radialSpan - 0.55, 0.015, 1);
+
+    for (const [ang, outSign] of [
+      [angRight, 1],
+      [angLeft, -1],
+    ] as const) {
+      const grp = new THREE.Group();
+      grp.position.set(Math.cos(ang) * rMid, h * 0.5, Math.sin(ang) * rMid);
+      grp.lookAt(0, h * 0.5, 0);
+      const slab = new THREE.Mesh(slabGeo, gunmetal);
+      slab.castShadow = bloomEnabled;
+      slab.receiveShadow = true;
+      grp.add(slab);
+      for (const rz of [-radialSpan * 0.34, 0, radialSpan * 0.34]) {
+        const rib = new THREE.Mesh(ribGeo, mats.blackMetal);
+        rib.position.set(outSign * 0.03, 0, rz);
+        grp.add(rib);
+      }
+      for (const ly of [-panelH * 0.24, panelH * 0.3]) {
+        const strip = new THREE.Mesh(ledStripGeo, bLed);
+        strip.position.set(outSign * 0.13, ly, 0);
+        grp.add(strip);
+      }
+      scene.add(grp);
+    }
+  }
+
+  // Low-Profile Brushed-Chrome Front Walkway Guardrails on Tiers 2, 3 & 4 (open at stairways!)
+  const tierRailSpecs: Array<[number, number, number, number]> = [
+    [26.92, 3.35, -Math.PI * 0.92, -Math.PI * 0.08],
+    [33.52, 5.75, -Math.PI * 0.97, -Math.PI * 0.03],
+    [40.52, 8.45, -Math.PI * 1.02, Math.PI * 0.02],
+  ];
+  const aisleClearance = 0.056;
+  const railPostGeo = rbox(0.045, 0.44, 0.045, 0.01, 1);
+  for (const [r, elev, wMin, wMax] of tierRailSpecs) {
+    const segs: Array<[number, number]> = [
+      [wMin + 0.015, -Math.PI * 0.865 - aisleClearance],
+      [-Math.PI * 0.865 + aisleClearance, -Math.PI * 0.5 - aisleClearance],
+      [-Math.PI * 0.5 + aisleClearance, -Math.PI * 0.135 - aisleClearance],
+      [-Math.PI * 0.135 + aisleClearance, wMax - 0.015],
+    ];
+    for (const [s0, s1] of segs) {
+      if (s1 - s0 < 0.12) continue;
+      // Shape->Torus XY rotated X=PI/2 maps arc z0..z1 to world angles -z1..-z0; use aStart=-s1, arcLen=s1-s0!
+      const rail = new THREE.Mesh(new THREE.TorusGeometry(r, 0.024, 8, 40, s1 - s0), mats.chrome);
+      rail.rotation.x = Math.PI / 2;
+      rail.rotation.z = s0;
+      rail.position.y = elev + 0.44;
+      scene.add(rail);
+      const pCount = Math.max(2, Math.round((s1 - s0) / 0.24));
+      for (let k = 0; k <= pCount; k++) {
+        const ang = THREE.MathUtils.lerp(s0, s1, k / pCount);
+        const post = new THREE.Mesh(railPostGeo, gunmetal);
+        post.position.set(Math.cos(ang) * r, elev + 0.22, Math.sin(ang) * r);
+        post.lookAt(0, elev + 0.22, 0);
+        scene.add(post);
+      }
+    }
+  }
+
   // Armored Gunmetal Fascia Ribs along every terrace riser (batched into 1 draw call!)
   const riserConfigs: Array<[number, number, number, number, number, THREE.Material]> = [
     [21.34, 1.25, 1.25, -Math.PI * 0.88, -Math.PI * 0.12, amberLed],
@@ -1035,18 +1116,65 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     scene.add(post);
   }
 
-  for (const [rad, hex] of [
-    [15.5, '#F5C451'],
-    [19.5, '#00F59B'],
-  ] as const) {
-    const r = new THREE.Mesh(
-      new THREE.RingGeometry(rad - 0.05, rad + 0.05, 160),
-      new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.45 })
-    );
-    r.rotation.x = -Math.PI / 2;
-    r.position.y = 0.02;
-    scene.add(r);
-  }
+  // Unified Analytical Faux-SSR Specular Floor Spill & Tactical Compass Shader Disc (1 draw call!)
+  const floorSpillMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      varying vec2 vWorldXZ;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldXZ = wp.xz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vWorldXZ;
+      void main() {
+        vec2 p = vWorldXZ;
+        float r = length(p);
+        float fwR = max(fwidth(r), 0.006);
+
+        // Soft analytical faux-SSR reflection pools beneath stage, trophy & AI Auto-VAR bay
+        vec3 goldCol = vec3(0.96, 0.72, 0.24);
+        vec3 emCol = vec3(0.0, 0.96, 0.61);
+        vec3 cyanCol = vec3(0.22, 0.74, 0.98);
+
+        float dLeft = length(p - vec2(-8.6, 0.0));
+        float dRight = length(p - vec2(8.6, 0.0));
+        float dShrine = length(p - vec2(-24.5, 4.5));
+        float dVar = length(p - vec2(24.5, 4.5));
+        float dStage = max(0.0, length(p * vec2(0.52, 0.86)) - 6.2);
+
+        vec3 spill =
+          goldCol * exp(-dLeft * dLeft * 0.022) * 0.16 +
+          emCol * exp(-dRight * dRight * 0.022) * 0.16 +
+          emCol * exp(-dStage * dStage * 0.11) * 0.14 +
+          goldCol * exp(-max(0.0, dShrine - 3.6) * max(0.0, dShrine - 3.6) * 0.28) * 0.20 +
+          cyanCol * exp(-max(0.0, dVar - 3.8) * max(0.0, dVar - 3.8) * 0.28) * 0.20;
+
+        // Crisp anti-aliased tactical floor compass rings (15.5m, 19.5m, 23.4m) + degree ticks
+        float ringGold = 1.0 - smoothstep(0.03, 0.03 + fwR * 1.6, abs(r - 15.5));
+        float ringEm = 1.0 - smoothstep(0.035, 0.035 + fwR * 1.6, abs(r - 19.5));
+        float ringCyan = 1.0 - smoothstep(0.022, 0.022 + fwR * 1.6, abs(r - 23.4));
+        float ang = atan(p.y, p.x);
+        float tickWave = smoothstep(0.92, 0.99, cos(ang * 72.0));
+        float tickMask = smoothstep(19.65, 19.72, r) * (1.0 - smoothstep(20.12, 20.22, r));
+        float ticks = tickWave * tickMask * 0.28;
+
+        vec3 lines = goldCol * (ringGold * 0.48) + emCol * (ringEm * 0.5 + ticks) + cyanCol * (ringCyan * 0.28);
+        vec3 col = spill + lines;
+        float alpha = clamp(length(col), 0.0, 0.72) * smoothstep(35.8, 29.0, r);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  disposables.push(floorSpillMat);
+  const floorSpillDisc = new THREE.Mesh(new THREE.CircleGeometry(36, 72), floorSpillMat);
+  floorSpillDisc.rotation.x = -Math.PI / 2;
+  floorSpillDisc.position.y = 0.016;
+  scene.add(floorSpillDisc);
 
   // South Broadcast Production Runway & Dual Pedestal Studio Cameras (fills South 360° orbit with zero extra draw calls!)
   const runway = new THREE.Mesh(rbox(7.2, 0.06, 26.0, 0.02, 1), mats.marble);
@@ -1144,7 +1272,109 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
 
   const STAGE_TOP = 0.97;
 
-  // Holographic pitch + Recessed Beveled Pitch Frame + 3D Goals + Corner Flags + Live 7v7 Tactical Pucks
+  // Front & Rear Illuminated Stage Access Steps (South +Z and North -Z sides of Main Stage)
+  const stageStepGeoW = rbox(5.4, 0.24, 0.56, 0.03, 1);
+  const stageStepLedGeo = rbox(5.15, 0.024, 0.028, 0.005);
+  for (const sz of [-1, 1]) {
+    for (let st = 0; st < 3; st++) {
+      const sy = 0.14 + st * 0.26;
+      const distZ = 8.42 - st * 0.48;
+      const sMesh = new THREE.Mesh(stageStepGeoW, mats.marble);
+      sMesh.position.set(0, sy, sz * distZ);
+      sMesh.receiveShadow = true;
+      const sLed = new THREE.Mesh(stageStepLedGeo, amberLed);
+      sLed.position.set(0, sy + 0.122, sz * (distZ + 0.275));
+      scene.add(sMesh, sLed);
+    }
+  }
+
+  // 8 Recessed Stage Perimeter Uplight Housings around the obsidian stage bevel
+  const podHousingGeo = rbox(0.56, 0.1, 0.26, 0.02, 1);
+  const podLensGeo = rbox(0.42, 0.03, 0.16, 0.008, 1);
+  for (const [ux, uz] of [
+    [-10.4, 6.45],
+    [-5.0, 6.8],
+    [5.0, 6.8],
+    [10.4, 6.45],
+    [-10.4, -6.45],
+    [-5.0, -6.8],
+    [5.0, -6.8],
+    [10.4, -6.45],
+  ] as const) {
+    const housing = new THREE.Mesh(podHousingGeo, gunmetal);
+    housing.position.set(ux, STAGE_TOP + 0.04, uz);
+    const lens = new THREE.Mesh(podLensGeo, ux < 0 ? amberLed : emeraldLed);
+    lens.position.set(ux, STAGE_TOP + 0.095, uz);
+    scene.add(housing, lens);
+  }
+
+  // Heroic Sculpted Duelist Cyber-Fin Wing Arches behind Gold (-11.35) & Emerald (+11.35) Corners
+  const finPlinthGeo = rbox(0.75, 0.16, 1.32, 0.04, 1);
+  const finArmorGeo = rbox(0.24, 2.75, 0.88, 0.05, 2);
+  const finCoreGeo = rbox(0.28, 2.35, 0.54, 0.03, 1);
+  const finLedGeo = rbox(0.065, 2.52, 0.075, 0.02, 1);
+  const finCapGeo = rbox(0.32, 0.12, 0.96, 0.03, 1);
+  for (const sx of [-1, 1]) {
+    const finLed = sx < 0 ? amberLed : emeraldLed;
+    for (const sz of [-1, 1]) {
+      const fGrp = new THREE.Group();
+      fGrp.position.set(sx * 11.35, STAGE_TOP, sz * 2.35);
+      fGrp.lookAt(0, STAGE_TOP, 0);
+      const plinth = new THREE.Mesh(finPlinthGeo, mats.blackMetal);
+      plinth.position.y = 0.08;
+      const armor = new THREE.Mesh(finArmorGeo, gunmetal);
+      armor.position.set(0, 1.48, -0.18);
+      armor.rotation.x = 0.2;
+      armor.castShadow = bloomEnabled;
+      const core = new THREE.Mesh(finCoreGeo, mats.blackMetal);
+      core.position.set(0, 1.48, -0.18);
+      core.rotation.x = 0.2;
+      const neonEdge = new THREE.Mesh(finLedGeo, finLed);
+      neonEdge.position.set(0, 1.5, 0.26);
+      neonEdge.rotation.x = 0.2;
+      const cap = new THREE.Mesh(finCapGeo, sx < 0 ? mats.gold : mats.chrome);
+      cap.position.set(0, 2.84, 0.08);
+      cap.rotation.x = 0.2;
+      fGrp.add(plinth, armor, core, neonEdge, cap);
+      scene.add(fGrp);
+    }
+  }
+
+  // Low-Profile Broadcast Stadium LED Ad-Boards flanking the 1v1 Pitch (North & South sidelines)
+  const adCanvas = document.createElement('canvas');
+  adCanvas.width = 512;
+  adCanvas.height = 64;
+  const adCtx = adCanvas.getContext('2d')!;
+  adCtx.fillStyle = '#060a14';
+  adCtx.fillRect(0, 0, 512, 64);
+  adCtx.fillStyle = '#F5C451';
+  adCtx.fillRect(0, 0, 512, 4);
+  adCtx.fillStyle = '#00F59B';
+  adCtx.fillRect(0, 60, 512, 4);
+  adCtx.font = '900 22px system-ui, sans-serif';
+  adCtx.fillStyle = '#F8FAFC';
+  adCtx.textAlign = 'center';
+  adCtx.textBaseline = 'middle';
+  adCtx.fillText('BUNKER 1v1 UA  •  100% БАНКА ЗСУ  •  AUTO-VAR', 256, 33);
+  const adBoardTex = new THREE.CanvasTexture(adCanvas);
+  adBoardTex.wrapS = THREE.RepeatWrapping;
+  adBoardTex.repeat.set(4, 1);
+  adBoardTex.colorSpace = THREE.SRGBColorSpace;
+  adBoardTex.anisotropy = maxAniso;
+  const adBoardMat = new THREE.MeshBasicMaterial({ map: adBoardTex, toneMapped: false });
+  disposables.push(adBoardTex, adBoardMat);
+  for (const sz of [-1, 1]) {
+    const adBacking = new THREE.Mesh(rbox(11.4, 0.24, 0.07, 0.015, 1), mats.blackMetal);
+    adBacking.position.set(0, STAGE_TOP + 0.12, sz * 4.18);
+    adBacking.rotation.x = sz * -0.26;
+    const adFace = new THREE.Mesh(new THREE.PlaneGeometry(11.2, 0.2), adBoardMat);
+    adFace.position.set(0, STAGE_TOP + 0.125, sz * 4.14);
+    adFace.rotation.x = sz * -0.26;
+    adFace.rotation.y = sz > 0 ? Math.PI : 0;
+    scene.add(adBacking, adFace);
+  }
+
+  // Holographic pitch + Recessed Beveled Pitch Frame + Center Kickoff Hologram + 3D Goals
   const pitchFrameL = new THREE.Mesh(rbox(12.6, 0.06, 0.14, 0.02), gunmetal);
   pitchFrameL.position.set(0, STAGE_TOP + 0.03, 4.02);
   const pitchFrameR = new THREE.Mesh(rbox(12.6, 0.06, 0.14, 0.02), gunmetal);
@@ -1171,11 +1401,20 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
         float mid = 1.0 - smoothstep(0.004, 0.004 + fwP * 1.4, abs(p.x));
         float cDist = abs(length(vec2(p.x * 1.55, p.y)) - 0.28);
         float cc = 1.0 - smoothstep(0.005, 0.005 + fwP * 1.6, cDist);
+        float cSpot = 1.0 - smoothstep(0.02, 0.02 + fwP * 1.4, length(vec2(p.x * 1.55, p.y)));
         float dL = min(abs(abs(p.x + 0.82) - 0.16), abs(abs(p.y) - 0.48));
         float bl = (abs(p.x + 0.82) < 0.16 + fwP && abs(p.y) < 0.48 + fwP) ? (1.0 - smoothstep(0.005, 0.005 + fwP * 1.5, dL)) : 0.0;
         float dR = min(abs(abs(p.x - 0.82) - 0.16), abs(abs(p.y) - 0.48));
         float br = (abs(p.x - 0.82) < 0.16 + fwP && abs(p.y) < 0.48 + fwP) ? (1.0 - smoothstep(0.005, 0.005 + fwP * 1.5, dR)) : 0.0;
-        float lines = clamp(border + mid + cc + bl + br, 0.0, 1.0);
+        float gL = min(abs(abs(p.x + 0.90) - 0.08), abs(abs(p.y) - 0.24));
+        float bL6 = (abs(p.x + 0.90) < 0.08 + fwP && abs(p.y) < 0.24 + fwP) ? (1.0 - smoothstep(0.004, 0.004 + fwP * 1.4, gL)) : 0.0;
+        float gR = min(abs(abs(p.x - 0.90) - 0.08), abs(abs(p.y) - 0.24));
+        float bR6 = (abs(p.x - 0.90) < 0.08 + fwP && abs(p.y) < 0.24 + fwP) ? (1.0 - smoothstep(0.004, 0.004 + fwP * 1.4, gR)) : 0.0;
+        float arcL = (p.x > -0.66) ? (1.0 - smoothstep(0.005, 0.005 + fwP * 1.5, abs(length(vec2((p.x + 0.74) * 1.55, p.y)) - 0.22))) : 0.0;
+        float arcR = (p.x < 0.66) ? (1.0 - smoothstep(0.005, 0.005 + fwP * 1.5, abs(length(vec2((p.x - 0.74) * 1.55, p.y)) - 0.22))) : 0.0;
+        float penSpots = (1.0 - smoothstep(0.016, 0.016 + fwP, length(vec2((p.x + 0.76) * 1.55, p.y))))
+                       + (1.0 - smoothstep(0.016, 0.016 + fwP, length(vec2((p.x - 0.76) * 1.55, p.y))));
+        float lines = clamp(border + mid + cc + cSpot + bl + br + bL6 + bR6 + arcL + arcR + penSpots, 0.0, 1.0);
         float scan = exp(-22.0 * abs(fract(uTime * 0.18) - vUv.x)) * 0.32;
         vec3 col = mix(turf, vec3(0.65, 1.0, 0.86), lines * 0.92) + vec3(0.0, 0.85, 0.52) * scan;
         gl_FragColor = vec4(col, 0.95);
@@ -1186,6 +1425,27 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   pitch.rotation.x = -Math.PI / 2;
   pitch.position.y = STAGE_TOP + 0.02;
   scene.add(pitch);
+
+  // Subtle rotating center kickoff hologram rings above center spot
+  const pitchHoloRing = new THREE.Group();
+  pitchHoloRing.name = 'pitchHoloRing';
+  pitchHoloRing.position.set(0, STAGE_TOP + 0.06, 0);
+  const phGeo1 = new THREE.TorusGeometry(1.06, 0.016, 6, 32, Math.PI * 0.36);
+  const phGeo2 = new THREE.TorusGeometry(0.72, 0.012, 6, 24, Math.PI * 0.42);
+  disposables.push(phGeo1, phGeo2);
+  for (let k = 0; k < 4; k++) {
+    const seg1 = new THREE.Mesh(phGeo1, k % 2 === 0 ? amberLed : emeraldLed);
+    seg1.rotation.x = Math.PI / 2;
+    seg1.rotation.z = (k / 4) * Math.PI * 2;
+    pitchHoloRing.add(seg1);
+  }
+  for (let k = 0; k < 3; k++) {
+    const seg2 = new THREE.Mesh(phGeo2, blueLed);
+    seg2.rotation.x = Math.PI / 2;
+    seg2.rotation.z = (k / 3) * Math.PI * 2;
+    pitchHoloRing.add(seg2);
+  }
+  scene.add(pitchHoloRing);
 
   // Two 3D Football Goals with Translucent Holographic Nets
   const goalNetMat = new THREE.MeshBasicMaterial({
@@ -1434,7 +1694,8 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
         void main() {
           float vFade = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.14, vUv.y);
           float rim = pow(abs(dot(normalize(vNormalW), normalize(vViewDir))), 2.25);
-          float alpha = vFade * rim * 0.036;
+          float dither = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+          float alpha = max(0.0, vFade * rim * 0.036 + dither);
           gl_FragColor = vec4(uColor, alpha);
         }
       `,
@@ -1509,6 +1770,41 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   underHalo.rotation.x = Math.PI / 2;
   underHalo.position.y = -3.25;
   jumbo.add(underHalo);
+
+  // 8-Sided Chamfered Gondola Corner Fin Towers + Upper 360° Broadcast Crown Halo
+  const finCornerGeo = rbox(0.76, 6.38, 0.42, 0.06, 1);
+  const finCornerLedGeo = rbox(0.09, 6.05, 0.09, 0.02, 1);
+  disposables.push(finCornerGeo, finCornerLedGeo);
+  for (const [cx, cz] of [
+    [-5.32, -5.32],
+    [5.32, -5.32],
+    [-5.32, 5.32],
+    [5.32, 5.32],
+  ] as const) {
+    const fin = new THREE.Mesh(finCornerGeo, gunmetal);
+    fin.position.set(cx, 0, cz);
+    fin.lookAt(0, 0, 0);
+    const finGlow = new THREE.Mesh(finCornerLedGeo, cx * cz > 0 ? amberLed : blueLed);
+    finGlow.position.set(cx * 1.04, 0, cz * 1.04);
+    finGlow.lookAt(0, 0, 0);
+    jumbo.add(fin, finGlow);
+  }
+  const crownHalo = new THREE.Mesh(new THREE.TorusGeometry(6.1, 0.14, 10, 72), gunmetal);
+  crownHalo.rotation.x = Math.PI / 2;
+  crownHalo.position.y = 4.08;
+  const crownHaloLed = new THREE.Mesh(new THREE.TorusGeometry(6.22, 0.045, 6, 72), amberLed);
+  crownHaloLed.rotation.x = Math.PI / 2;
+  crownHaloLed.position.y = 4.08;
+  jumbo.add(crownHalo, crownHaloLed);
+  const crownStrutGeo = rbox(0.14, 0.16, 4.1, 0.03, 1);
+  disposables.push(crownStrutGeo);
+  for (let k = 0; k < 8; k++) {
+    const ca = (k / 8) * Math.PI * 2;
+    const cs = new THREE.Mesh(crownStrutGeo, mats.blackMetal);
+    cs.position.set(Math.cos(ca) * 4.1, 3.82, Math.sin(ca) * 4.1);
+    cs.lookAt(0, 3.48, 0);
+    jumbo.add(cs);
+  }
 
   // 4 Suspended Concert Line-Array Speaker Hangs beneath the Jumbotron corners
   const spkBoxGeo = rbox(1.15, 0.34, 0.68, 0.04);
@@ -1666,11 +1962,16 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     [-5.52, 0, -Math.PI / 2, sbMat],
     [5.52, 0, Math.PI / 2, sbMat],
   ];
+  const bezelGeo = rbox(10.35, 5.75, 0.08, 0.04, 1);
+  disposables.push(bezelGeo);
   for (const [fx, fz, ry, m] of faces) {
+    const bz = new THREE.Mesh(bezelGeo, gunmetal);
+    bz.position.set(fx * 0.992, 0, fz * 0.992);
+    bz.rotation.y = ry;
     const s = new THREE.Mesh(new THREE.PlaneGeometry(10.1, 5.5), m);
     s.position.set(fx, 0, fz);
     s.rotation.y = ry;
-    jumbo.add(s);
+    jumbo.add(bz, s);
   }
 
   const tkCanvas = document.createElement('canvas');
@@ -2175,6 +2476,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   opts.onRegisterFocusPod?.((slot: number) => {
     const meta = podMeta.get(slot);
     if (!meta) return;
+    markActive();
     opts.orbitOffset.current = { yaw: 0, pitch: 0 };
     opts.onSelectPod(
       slot,
@@ -2299,6 +2601,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const triggerWalkIn = (slot: number, wOpts?: WalkInTriggerOpts) => {
     const meta = podMeta.get(slot);
     if (!meta) return;
+    markActive();
 
     const part = opts.getParticipantBySlot().get(slot);
     const rawNick = wOpts?.nickname || part?.nickname || 'Гравець';
@@ -2452,6 +2755,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     walkInGroup,
     shrine,
     jumbo,
+    pitchHoloRing,
     livePitchBall,
     dust,
     varHoloRing,
@@ -2462,7 +2766,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   batchStaticMeshes(scene, dynamicRoots, disposables);
   renderer.shadowMap.needsUpdate = true;
 
-  // ---------------------------------------------------------------- Zero-Reflow Interaction + Offscreen Auto-Pause
+  // ---------------------------------------------------------------- Zero-Reflow Interaction + Adaptive 60/30 FPS Frame Pacer
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let dragging = false;
@@ -2472,9 +2776,14 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   let hoverSlot: number | null = null;
   let hoverLandmark: LandmarkPreset | null = null;
   let lastRaycastMs = 0;
+  let lastActiveMs = performance.now();
   let inViewport = true;
   const dom = renderer.domElement;
   let cachedRect = dom.getBoundingClientRect();
+
+  const markActive = () => {
+    lastActiveMs = performance.now();
+  };
 
   const refreshRect = () => {
     if (!disposed) cachedRect = dom.getBoundingClientRect();
@@ -2516,6 +2825,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   };
 
   const onDown = (e: PointerEvent) => {
+    markActive();
     refreshRect();
     if (e.pointerType === 'touch') {
       activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2554,6 +2864,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     }
 
     if (dragging) {
+      markActive();
       const dx = e.clientX - prevX;
       const dy = e.clientY - prevY;
       if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) {
@@ -2585,6 +2896,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     lastRaycastMs = now;
 
     const picked = pickAtClient(e.clientX, e.clientY);
+    if (picked.slot !== null || picked.landmark !== null) markActive();
     if (picked.slot !== hoverSlot) {
       hoverSlot = picked.slot;
       opts.onHoverSlot(picked.slot);
@@ -2644,6 +2956,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     dom.style.cursor = 'grab';
   };
   dom.addEventListener('pointerdown', onDown);
+  dom.addEventListener('wheel', markActive, { passive: true });
   window.addEventListener('pointermove', onMove, { passive: true });
   window.addEventListener('pointerup', onUp, { passive: true });
   window.addEventListener('pointercancel', onCancel, { passive: true });
@@ -2680,6 +2993,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
 
   const onResize = () => {
     if (disposed) return;
+    markActive();
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || 720;
     const nextDpr = computeCappedPixelRatio(w, h);
@@ -2696,13 +3010,17 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   };
   window.addEventListener('resize', onResize);
 
-  // ---------------------------------------------------------------- Zero-GC dt-Damped Render Loop
+  // ---------------------------------------------------------------- Zero-GC dt-Damped Render Loop + Adaptive Pacer & DRS
   const timer = new THREE.Timer();
   let raf = 0;
   let lastHudRedraw = 0;
   let lastDataSig = '';
+  let lastRenderMs = 0;
+  let wasCamMoving = true;
+  let lastGoalSig = '';
   let fpsWindowStart = 0;
   let fpsWindowFrames = 0;
+  let lastReportedFps = 60;
   const upAxis = new THREE.Vector3(0, 1, 0);
   const offVec = new THREE.Vector3();
   const desiredVec = new THREE.Vector3();
@@ -2715,41 +3033,68 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
       calls: r.info.render.calls,
       triangles: r.info.render.triangles,
       geometries: r.info.memory.geometries,
+      fps: lastReportedFps,
+      drsScale: Number(drsScale.toFixed(2)),
+      quality: effectiveQuality,
     };
   };
 
   const animate = (ts?: number) => {
     if (disposed) return;
     raf = requestAnimationFrame(animate);
-    timer.update(ts);
 
     // Auto-pause GPU work when user scrolls down past the 3D hero or switches browser tab
     if (!inViewport || document.hidden) return;
 
+    const nowMs = ts ?? performance.now();
+    const liveGoal = opts.getCameraGoal();
+    const curSel = opts.getSelectedSlot();
+    const curGoalSig = `${liveGoal.pos.x.toFixed(2)}:${liveGoal.pos.y.toFixed(2)}:${liveGoal.pos.z.toFixed(2)}:${curSel ?? ''}`;
+    if (curGoalSig !== lastGoalSig) {
+      lastGoalSig = curGoalSig;
+      markActive();
+    }
+
+    const isInteractive = dragging || wasCamMoving || walkingSlots.size > 0 || nowMs - lastActiveMs < 3500;
+    const minFrameIntervalMs = isInteractive ? 15.6 : 32.5; // 60 FPS active cap / 30 FPS eco-idle!
+    if (lastRenderMs > 0 && nowMs - lastRenderMs < minFrameIntervalMs) {
+      return;
+    }
+    lastRenderMs = nowMs;
+
+    timer.update(ts);
     const dt = Math.max(0, Math.min(timer.getDelta(), 0.05));
     const t = Math.max(0, timer.getElapsed());
 
-    // Rolling desktop FPS guard: disable offscreen post-processing automatically on low-power GPUs
-    if (composer && t > 3.0) {
+    // Dynamic Resolution Scaling (DRS) + Post-processing safety guard during active 60 FPS windows
+    if (t > 2.5 && isInteractive) {
       if (fpsWindowStart === 0) fpsWindowStart = t;
       fpsWindowFrames++;
       if (t - fpsWindowStart >= 2.0) {
         const avgFps = fpsWindowFrames / (t - fpsWindowStart);
-        if (avgFps < 36) {
+        lastReportedFps = Math.round(avgFps);
+        if (avgFps < 34 && composer) {
           composer.dispose();
           rt?.dispose();
           composer = null;
           bloom = null;
           rt = null;
-          renderer.setPixelRatio(1);
-          renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || 720);
+          drsScale = Math.min(drsScale, 0.85);
+          onResize();
+        } else if (avgFps < 45 && drsScale > 0.72) {
+          drsScale = Math.max(0.72, drsScale - 0.14);
+          onResize();
         }
         fpsWindowStart = t;
         fpsWindowFrames = 0;
       }
+    } else {
+      fpsWindowStart = 0;
+      fpsWindowFrames = 0;
     }
 
     pitchUniforms.uTime.value = t;
+    pitchHoloRing.rotation.y = -t * 0.36;
     tkTex.offset.x = (t * 0.045) % 1;
     dust.rotation.y = t * 0.015;
     if (trophyCrown) {
@@ -3002,6 +3347,9 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     }
     currentLook.lerp(effectiveLook, lookDamp);
     camera.lookAt(currentLook);
+    wasCamMoving =
+      camera.position.distanceToSquared(desiredVec) > 0.0025 ||
+      currentLook.distanceToSquared(effectiveLook) > 0.0025;
     const zoomDelta = opts.zoomOffset ? opts.zoomOffset.current : 0;
     const targetFov = THREE.MathUtils.clamp(
       goal.fov + portraitK * (selSlot !== null ? 16 : 22) + zoomDelta,
@@ -3029,6 +3377,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     dom.removeEventListener('webglcontextlost', onContextLost);
     dom.removeEventListener('webglcontextrestored', onContextRestored);
     dom.removeEventListener('pointerdown', onDown);
+    dom.removeEventListener('wheel', markActive);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('pointercancel', onCancel);
