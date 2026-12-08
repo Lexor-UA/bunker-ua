@@ -34,12 +34,21 @@ declare global {
 
 function initSchemaV2(db: SqliteDatabase) {
   db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
-    PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = 15000;
     PRAGMA foreign_keys = ON;
+  `);
+  try {
+    db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+    `);
+  } catch {
+    // Another worker is concurrently enabling WAL mode
+  }
 
-    CREATE TABLE IF NOT EXISTS schema_migrations (
+  runInTransaction(db, () => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
       version TEXT PRIMARY KEY,
       applied_at TEXT NOT NULL
     );
@@ -267,7 +276,7 @@ function initSchemaV2(db: SqliteDatabase) {
   if (!seedApplied) {
     seedDatabaseV2(db);
     db.prepare(
-      "INSERT INTO schema_migrations (version, applied_at) VALUES ('v2_initial_seed', ?)"
+      "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES ('v2_initial_seed', ?)"
     ).run(new Date().toISOString());
   }
 
@@ -279,7 +288,7 @@ function initSchemaV2(db: SqliteDatabase) {
       "UPDATE tournaments SET max_players = 128, swiss_rounds = 7, qualifiers_count = 16 WHERE id = 'trn_nov_2026' AND status = 'REGISTRATION' AND max_players < 128"
     ).run();
     db.prepare(
-      "INSERT INTO schema_migrations (version, applied_at) VALUES ('v2_128_pods_capacity', ?)"
+      "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES ('v2_128_pods_capacity', ?)"
     ).run(new Date().toISOString());
   }
 
@@ -355,7 +364,7 @@ function initSchemaV2(db: SqliteDatabase) {
     );
 
     db.prepare(
-      "INSERT INTO schema_migrations (version, applied_at) VALUES ('v3_audit_fixes_and_challenges_2026_12', ?)"
+      "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES ('v3_audit_fixes_and_challenges_2026_12', ?)"
     ).run(nowIso);
   }
 
@@ -412,9 +421,10 @@ function initSchemaV2(db: SqliteDatabase) {
     ).run();
 
     db.prepare(
-      "INSERT INTO schema_migrations (version, applied_at) VALUES ('v4_pure_1v1_duels_and_match_chat', ?)"
+      "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES ('v4_pure_1v1_duels_and_match_chat', ?)"
     ).run(nowIso);
   }
+  });
 }
 
 export function getDb(): SqliteDatabase {
