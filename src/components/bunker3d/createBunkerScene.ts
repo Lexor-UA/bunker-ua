@@ -42,7 +42,8 @@ function isLowPowerOrIntegratedGpu(isMobileViewport: boolean): boolean {
   let low = false;
   try {
     const nav = navigator as unknown as { deviceMemory?: number; hardwareConcurrency?: number };
-    if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 8) {
+    // Chromium caps navigator.deviceMemory at 8 GB even on 32-64 GB desktops, so only treat <= 4 GB as low-RAM!
+    if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4) {
       low = true;
     }
     if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4) {
@@ -57,7 +58,9 @@ function isLowPowerOrIntegratedGpu(isMobileViewport: boolean): boolean {
       if (gl) {
         const dbg = gl.getExtension('WEBGL_debug_renderer_info');
         const rawRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+        const isDiscreteOrAppleM = /NVIDIA|GeForce|RTX|GTX|Radeon RX|Arc\(TM\)|Apple M[1-9]/i.test(rawRenderer);
         if (
+          !isDiscreteOrAppleM &&
           /Intel|UHD|Iris|HD Graphics|Vega|Radeon\(TM\) Graphics|SwiftShader|Basic Render|llvmpipe|Mali|Adreno|PowerVR/i.test(
             rawRenderer
           )
@@ -593,14 +596,13 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   }
   scene.add(hallKey, hallKey.target);
 
-  if (bloomEnabled) {
-    // Dedicated architectural accent light on the Elevated North Champions Vault Portal
+  if (!isMobileViewport) {
+    // Shadow-free architectural accent & amphitheater fill lights run cleanly in BOTH ULTRA and ECO!
     const doorSpot = new THREE.SpotLight('#ffd699', 135, 60, 0.72, 0.75, 1.4);
     doorSpot.position.set(0, 27, -34);
     doorSpot.target.position.set(0, 19.5, -56.0);
     scene.add(doorSpot, doorSpot.target);
 
-    // Amphitheater bowl fill lights so all 4 tiers (128 pods) gleam evenly
     const bowlFillL = new THREE.PointLight('#ffdca8', 180, 68, 1.45);
     bowlFillL.position.set(-28, 19, -28);
     const bowlFillR = new THREE.PointLight('#bae6fd', 180, 68, 1.45);
@@ -620,13 +622,13 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
 
   // ---------------------------------------------------------------- Materials
   const floorTex = createConcreteTexture('floor');
-  floorTex.repeat.set(18, 18);
+  floorTex.repeat.set(22, 22);
   floorTex.anisotropy = maxAniso;
   const floorRoughTex = createFloorRoughnessTexture();
-  floorRoughTex.repeat.set(18, 18);
+  floorRoughTex.repeat.set(22, 22);
   floorRoughTex.anisotropy = maxAniso;
   const floorNormalTex = createStudioDeckNormalTexture();
-  floorNormalTex.repeat.set(20, 20);
+  floorNormalTex.repeat.set(22, 22);
   floorNormalTex.anisotropy = maxAniso;
   const wallTex = createConcreteTexture('wall');
   wallTex.repeat.set(12, 2);
@@ -644,10 +646,10 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     map: floorTex,
     roughnessMap: floorRoughTex,
     normalMap: floorNormalTex,
-    normalScale: new THREE.Vector2(0.32, 0.32),
-    color: '#7c8ba3',
-    roughness: 0.44,
-    metalness: 0.36,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    color: '#6e7d94',
+    roughness: 0.46,
+    metalness: 0.32,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     map: wallTex,
@@ -842,6 +844,17 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   door.add(doorFrame, doorDisc, doorLed, innerHubRing, shield);
   scene.add(door);
 
+  // Two North Tryzub Vault Architectural Support Pylons grounding the elevated vault portal down to Tier 4
+  const vaultPylonGeo = rbox(1.15, 22.8, 1.35, 0.08, 2);
+  const vaultPylonLedGeo = rbox(0.1, 20.6, 0.06, 0.02, 1);
+  for (const sx of [-1, 1]) {
+    const pylon = new THREE.Mesh(vaultPylonGeo, gunmetal);
+    pylon.position.set(sx * 10.6, 11.4, -55.3);
+    const pylonLed = new THREE.Mesh(vaultPylonLedGeo, amberLed);
+    pylonLed.position.set(sx * 10.6, 11.8, -54.6);
+    scene.add(pylon, pylonLed);
+  }
+
   // ---------------------------------------------------------------- 4-Tier 128-Player Amphitheater Bowl + 5 Radial Stairways + Balustrade
   function makeTerrace(
     innerR: number,
@@ -868,7 +881,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     const lip = new THREE.Mesh(new THREE.TorusGeometry(innerR - 0.04, 0.045, 6, 96, a1 - a0), lipMat);
-    lip.rotation.x = Math.PI / 2;
+    lip.rotation.x = -Math.PI / 2;
     lip.rotation.z = a0;
     lip.position.y = h + 0.05;
     scene.add(mesh, lip);
@@ -880,20 +893,19 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   makeTerrace(33.4, 40.4, 5.75, Math.PI * 0.03, Math.PI * 0.97, emeraldLed);
   makeTerrace(40.4, 48.0, 8.45, -Math.PI * 0.02, Math.PI * 1.02, amberLed);
 
-  // Armored C-Bowl Bulkhead End-Walls on all 8 exposed terrace wing cuts (merged in 1 draw call!)
-  const bulkheadSpecs: Array<[number, number, number, number, number, THREE.Material]> = [
-    [21.4, 26.8, 1.25, -Math.PI * 0.12, -Math.PI * 0.88, amberLed],
-    [26.8, 33.4, 3.35, -Math.PI * 0.08, -Math.PI * 0.92, blueLed],
-    [33.4, 40.4, 5.75, -Math.PI * 0.03, -Math.PI * 0.97, emeraldLed],
-    [40.4, 48.0, 8.45, Math.PI * 0.02, -Math.PI * 1.02, amberLed],
+  // Clean Gunmetal Corner Pilasters on all 8 exposed terrace wing cut-faces (0 distraction behind Trophy/VAR!)
+  const bulkheadSpecs: Array<[number, number, number, number, number]> = [
+    [21.4, 26.8, 1.25, -Math.PI * 0.12, -Math.PI * 0.88],
+    [26.8, 33.4, 3.35, -Math.PI * 0.08, -Math.PI * 0.92],
+    [33.4, 40.4, 5.75, -Math.PI * 0.03, -Math.PI * 0.97],
+    [40.4, 48.0, 8.45, Math.PI * 0.02, -Math.PI * 1.02],
   ];
-  for (const [innerR, outerR, h, angRight, angLeft, bLed] of bulkheadSpecs) {
+  for (const [innerR, outerR, h, angRight, angLeft] of bulkheadSpecs) {
     const rMid = (innerR + outerR) * 0.5;
-    const radialSpan = outerR - innerR - 0.26;
+    const radialSpan = outerR - innerR - 0.28;
     const panelH = Math.max(0.7, h - 0.14);
-    const slabGeo = rbox(0.22, panelH, radialSpan, 0.04, 1);
-    const ribGeo = rbox(0.28, panelH + 0.06, 0.24, 0.03, 1);
-    const ledStripGeo = rbox(0.06, 0.07, radialSpan - 0.55, 0.015, 1);
+    const slabGeo = rbox(0.18, panelH, radialSpan, 0.04, 1);
+    const pilasterGeo = rbox(0.24, panelH + 0.04, 0.24, 0.03, 1);
 
     for (const [ang, outSign] of [
       [angRight, 1],
@@ -906,15 +918,10 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
       slab.castShadow = bloomEnabled;
       slab.receiveShadow = true;
       grp.add(slab);
-      for (const rz of [-radialSpan * 0.34, 0, radialSpan * 0.34]) {
-        const rib = new THREE.Mesh(ribGeo, mats.blackMetal);
-        rib.position.set(outSign * 0.03, 0, rz);
-        grp.add(rib);
-      }
-      for (const ly of [-panelH * 0.24, panelH * 0.3]) {
-        const strip = new THREE.Mesh(ledStripGeo, bLed);
-        strip.position.set(outSign * 0.13, ly, 0);
-        grp.add(strip);
+      for (const rz of [-radialSpan * 0.44, radialSpan * 0.44]) {
+        const pil = new THREE.Mesh(pilasterGeo, mats.blackMetal);
+        pil.position.set(outSign * 0.03, 0, rz);
+        grp.add(pil);
       }
       scene.add(grp);
     }
@@ -1072,8 +1079,8 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   addFloorConduit(13.2, 1.8, 21.0, 3.8, blueLed);
 
   for (const stairAng of [-Math.PI * 0.865, -Math.PI * 0.5, -Math.PI * 0.135]) {
-    const r0 = stairAng === -Math.PI * 0.5 ? 7.6 : 11.2;
-    const r1 = 17.6;
+    const r0 = stairAng === -Math.PI * 0.5 ? 8.6 : 11.2;
+    const r1 = 16.32;
     addFloorConduit(
       Math.cos(stairAng) * r0,
       Math.sin(stairAng) * r0,
@@ -1103,7 +1110,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     new THREE.TorusGeometry(47.8, 0.045, 10, 140, Math.PI * 1.04),
     mats.chrome
   );
-  topRail.rotation.x = Math.PI / 2;
+  topRail.rotation.x = -Math.PI / 2;
   topRail.rotation.z = -Math.PI * 0.02;
   topRail.position.y = 9.56;
   scene.add(topRail);
@@ -1308,39 +1315,46 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     scene.add(housing, lens);
   }
 
-  // Heroic Sculpted Duelist Cyber-Fin Wing Arches behind Gold (-11.35) & Emerald (+11.35) Corners
-  const finPlinthGeo = rbox(0.75, 0.16, 1.32, 0.04, 1);
-  const finArmorGeo = rbox(0.24, 2.75, 0.88, 0.05, 2);
-  const finCoreGeo = rbox(0.28, 2.35, 0.54, 0.03, 1);
-  const finLedGeo = rbox(0.065, 2.52, 0.075, 0.02, 1);
-  const finCapGeo = rbox(0.32, 0.12, 0.96, 0.03, 1);
+  // Sculpted Hero Duelist Corner Backdrop Arches centered behind Gold (-11.45) & Emerald (+11.45) stations
+  const archPlinthGeo = rbox(0.84, 0.16, 3.25, 0.04, 1);
+  const archCenterGeo = rbox(0.32, 2.38, 0.92, 0.06, 2);
+  const archCenterLedGeo = rbox(0.08, 2.18, 0.1, 0.02, 1);
+  const archWingGeo = rbox(0.24, 1.48, 0.82, 0.05, 2);
+  const archWingLedGeo = rbox(0.06, 1.32, 0.08, 0.02, 1);
+  const archCrownGeo = rbox(0.42, 0.12, 1.05, 0.03, 1);
   for (const sx of [-1, 1]) {
     const finLed = sx < 0 ? amberLed : emeraldLed;
+    const archGrp = new THREE.Group();
+    archGrp.position.set(sx * 11.45, STAGE_TOP, 0);
+    archGrp.lookAt(0, STAGE_TOP, 0);
+
+    const plinth = new THREE.Mesh(archPlinthGeo, mats.blackMetal);
+    plinth.position.y = 0.08;
+    const spine = new THREE.Mesh(archCenterGeo, gunmetal);
+    spine.position.set(0, 1.32, -0.16);
+    spine.rotation.x = 0.18;
+    spine.castShadow = bloomEnabled;
+    const spineLed = new THREE.Mesh(archCenterLedGeo, finLed);
+    spineLed.position.set(0, 1.34, 0.3);
+    spineLed.rotation.x = 0.18;
+    const crown = new THREE.Mesh(archCrownGeo, sx < 0 ? mats.gold : mats.chrome);
+    crown.position.set(0, 2.52, 0.06);
+    crown.rotation.x = 0.18;
+    archGrp.add(plinth, spine, spineLed, crown);
+
     for (const sz of [-1, 1]) {
-      const fGrp = new THREE.Group();
-      fGrp.position.set(sx * 11.35, STAGE_TOP, sz * 2.35);
-      fGrp.lookAt(0, STAGE_TOP, 0);
-      const plinth = new THREE.Mesh(finPlinthGeo, mats.blackMetal);
-      plinth.position.y = 0.08;
-      const armor = new THREE.Mesh(finArmorGeo, gunmetal);
-      armor.position.set(0, 1.48, -0.18);
-      armor.rotation.x = 0.2;
-      armor.castShadow = bloomEnabled;
-      const core = new THREE.Mesh(finCoreGeo, mats.blackMetal);
-      core.position.set(0, 1.48, -0.18);
-      core.rotation.x = 0.2;
-      const neonEdge = new THREE.Mesh(finLedGeo, finLed);
-      neonEdge.position.set(0, 1.5, 0.26);
-      neonEdge.rotation.x = 0.2;
-      const cap = new THREE.Mesh(finCapGeo, sx < 0 ? mats.gold : mats.chrome);
-      cap.position.set(0, 2.84, 0.08);
-      cap.rotation.x = 0.2;
-      fGrp.add(plinth, armor, core, neonEdge, cap);
-      scene.add(fGrp);
+      const wing = new THREE.Mesh(archWingGeo, mats.blackMetal);
+      wing.position.set(sz * 1.08, 0.88, 0.12);
+      wing.rotation.set(0.16, sz * -0.34, 0);
+      const wingLed = new THREE.Mesh(archWingLedGeo, finLed);
+      wingLed.position.set(sz * 0.96, 0.9, 0.5);
+      wingLed.rotation.set(0.16, sz * -0.34, 0);
+      archGrp.add(wing, wingLed);
     }
+    scene.add(archGrp);
   }
 
-  // Low-Profile Broadcast Stadium LED Ad-Boards flanking the 1v1 Pitch (North & South sidelines)
+  // Low-Profile Double-Sided Broadcast Stadium LED Ad-Boards flanking the 1v1 Pitch (North & South sidelines)
   const adCanvas = document.createElement('canvas');
   adCanvas.width = 512;
   adCanvas.height = 64;
@@ -1367,11 +1381,15 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     const adBacking = new THREE.Mesh(rbox(11.4, 0.24, 0.07, 0.015, 1), mats.blackMetal);
     adBacking.position.set(0, STAGE_TOP + 0.12, sz * 4.18);
     adBacking.rotation.x = sz * -0.26;
-    const adFace = new THREE.Mesh(new THREE.PlaneGeometry(11.2, 0.2), adBoardMat);
-    adFace.position.set(0, STAGE_TOP + 0.125, sz * 4.14);
-    adFace.rotation.x = sz * -0.26;
-    adFace.rotation.y = sz > 0 ? Math.PI : 0;
-    scene.add(adBacking, adFace);
+    const adFaceIn = new THREE.Mesh(new THREE.PlaneGeometry(11.2, 0.2), adBoardMat);
+    adFaceIn.position.set(0, STAGE_TOP + 0.125, sz * 4.14);
+    adFaceIn.rotation.x = sz * -0.26;
+    adFaceIn.rotation.y = sz > 0 ? Math.PI : 0;
+    const adFaceOut = new THREE.Mesh(new THREE.PlaneGeometry(11.2, 0.2), adBoardMat);
+    adFaceOut.position.set(0, STAGE_TOP + 0.125, sz * 4.22);
+    adFaceOut.rotation.x = sz * -0.26;
+    adFaceOut.rotation.y = sz > 0 ? 0 : Math.PI;
+    scene.add(adBacking, adFaceIn, adFaceOut);
   }
 
   // Holographic pitch + Recessed Beveled Pitch Frame + Center Kickoff Hologram + 3D Goals
@@ -2078,17 +2096,6 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     rib.position.set(Math.sin(ribAng) * 3.04, 3.45, -0.2 + Math.cos(ribAng) * 3.04);
     shrine.add(rib);
   }
-  const glassWingL = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.25, 3.25, 4.6, 24, 1, true, Math.PI * 0.48, Math.PI * 0.2),
-    mats.glass
-  );
-  glassWingL.position.set(0, 2.85, 0.05);
-  const glassWingR = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.25, 3.25, 4.6, 24, 1, true, Math.PI * 1.32, Math.PI * 0.2),
-    mats.glass
-  );
-  glassWingR.position.set(0, 2.85, 0.05);
-  shrine.add(glassWingL, glassWingR);
 
   const shrineFloorHalo = new THREE.Group();
   shrineFloorHalo.name = 'shrineFloorHalo';
@@ -2134,8 +2141,8 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     columnCap,
     trophy
   );
-  if (bloomEnabled) {
-    // Controlled 3-Point Jewelry Spotlights on Desktop ULTRA (ECO/Mobile uses boosted PMREM IBL at zero light cost!)
+  if (!isMobileViewport) {
+    // Shadow-free 3-Point Jewelry Spotlights in both ULTRA and ECO modes on desktop
     const trophyKeySpot = new THREE.SpotLight('#ffdfa0', 26, 16, 0.52, 0.65, 1.4);
     trophyKeySpot.position.set(-2.6, 7.6, 4.2);
     trophyKeySpot.target = trophy;
@@ -2233,7 +2240,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     varBay.add(post, postLed, gusset);
   }
 
-  // Overhead "AI AUTO-VAR • GEMINI VISION OCR" LED Marquee Sign
+  // Overhead "AI AUTO-VAR • GEMINI VISION OCR" LED Marquee Sign suspended cleanly beneath canopy ring
   const varSignCanvas = document.createElement('canvas');
   varSignCanvas.width = 512;
   varSignCanvas.height = 96;
@@ -2254,8 +2261,13 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const varSignMat = new THREE.MeshBasicMaterial({ map: varSignTex, toneMapped: false });
   disposables.push(varSignMat);
   const varSignMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.48), varSignMat);
-  varSignMesh.position.set(0, 5.15, 2.15);
+  varSignMesh.position.set(0, 4.66, 2.12);
   varBay.add(varSignMesh);
+  for (const bx of [-0.95, 0.95]) {
+    const bracket = new THREE.Mesh(rbox(0.05, 0.36, 0.05, 0.01, 1), gunmetal);
+    bracket.position.set(bx, 4.94, 2.08);
+    varBay.add(bracket);
+  }
 
   // Referee chair angled in 3/4 view toward the triple VAR screens + Seated 3D AI-VAR Referee!
   const refChair = buildGamingChair(mats, mats.leatherBlue);
@@ -2279,7 +2291,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   refereeAnchor.add(refereePlayer.root);
   varBay.add(refereeAnchor);
   disposables.push(refereePlayer);
-  if (bloomEnabled) {
+  if (!isMobileViewport) {
     const varSpot = new THREE.SpotLight('#bae6fd', 95, 16, 0.55, 0.6, 1.4);
     varSpot.position.set(0, 8.8, 2.2);
     varSpot.target = refDesk;

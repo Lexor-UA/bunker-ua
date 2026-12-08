@@ -91,8 +91,8 @@ export function createConcreteTexture(kind: 'floor' | 'wall'): THREE.CanvasTextu
   if (kind === 'floor') {
     // High-precision broadcast studio floor plates + beveled expansion joints & recessed anchor rivets
     const step = 128;
-    ctx.strokeStyle = 'rgba(4,6,11,0.9)';
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(4,6,11,0.55)';
+    ctx.lineWidth = 1.6;
     for (let i = 0; i <= size; i += step * 2) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
@@ -210,9 +210,9 @@ export function createFloorRoughnessTexture(): THREE.CanvasTexture {
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
 
-  // Matte brushed plate expansion seams
-  ctx.strokeStyle = '#c8c8c8';
-  ctx.lineWidth = 2.2;
+  // Subtle brushed plate expansion seams
+  ctx.strokeStyle = 'rgba(135,135,135,0.5)';
+  ctx.lineWidth = 1.6;
   for (let i = 0; i <= size; i += 64) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
