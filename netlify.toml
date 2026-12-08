@@ -1,5 +1,5 @@
 [build]
-  command = "npm run build"
+  command = "rm -rf .next/cache/.tsbuildinfo .next/types tsconfig.tsbuildinfo && npm run build"
   publish = ".next"
 
 [build.environment]
