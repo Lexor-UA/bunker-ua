@@ -8,6 +8,7 @@ import { BUNKER_MEDIA } from '@/lib/visual-assets';
 import type { JarState, Match, Participant } from '@/lib/types';
 import {
   batchStaticMeshes,
+  buildArticulatedEsportsPlayer,
   buildBroadcastSwitcher,
   buildCurvedMonitor,
   buildGamingChair,
@@ -19,14 +20,60 @@ import {
   buildTrophy,
   createBunkerMaterials,
   createConcreteTexture,
+  createFloorRoughnessTexture,
   disposeModelCache,
   ledMaterial,
+  poseEsportsPlayerSeated,
+  poseEsportsPlayerWalk,
+  type ArticulatedEsportsPlayer,
   type PodFleetItemSpec,
   rbox,
   roundedRectShape,
 } from './models';
 
 export type LandmarkPreset = 'ZSU_VIP' | 'AUTOVAR_BAY' | 'DUEL_STAGE';
+export type BunkerQualityMode = 'AUTO' | 'ULTRA' | 'ECO';
+
+let cachedLowPowerGpu: boolean | null = null;
+function isLowPowerOrIntegratedGpu(isMobileViewport: boolean): boolean {
+  if (isMobileViewport) return true;
+  if (cachedLowPowerGpu !== null) return cachedLowPowerGpu;
+  let low = false;
+  try {
+    const nav = navigator as unknown as { deviceMemory?: number; hardwareConcurrency?: number };
+    if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 8) {
+      low = true;
+    }
+    if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4) {
+      low = true;
+    }
+    if (!low && typeof document !== 'undefined') {
+      const probeCanvas = document.createElement('canvas');
+      probeCanvas.width = 1;
+      probeCanvas.height = 1;
+      const gl = (probeCanvas.getContext('webgl2') ||
+        probeCanvas.getContext('webgl')) as WebGLRenderingContext | null;
+      if (gl) {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        const rawRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+        if (
+          /Intel|UHD|Iris|HD Graphics|Vega|Radeon\(TM\) Graphics|SwiftShader|Basic Render|llvmpipe|Mali|Adreno|PowerVR/i.test(
+            rawRenderer
+          )
+        ) {
+          low = true;
+        }
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+      probeCanvas.width = 0;
+      probeCanvas.height = 0;
+    }
+  } catch {
+    // ignore hardware probe errors
+  }
+  cachedLowPowerGpu = low;
+  return low;
+}
 
 export interface CameraGoal {
   pos: THREE.Vector3;
@@ -34,10 +81,18 @@ export interface CameraGoal {
   fov: number;
 }
 
+export interface WalkInTriggerOpts {
+  nickname?: string;
+  isClub?: boolean;
+  followCamera?: boolean;
+}
+
 export interface BunkerSceneOptions {
   container: HTMLDivElement;
   videoEl: HTMLVideoElement | null;
   maxSlots: number;
+  qualityMode?: BunkerQualityMode;
+  onResolvedQuality?: (effective: 'ULTRA' | 'ECO') => void;
   initialCamera: CameraGoal;
   getParticipantBySlot: () => Map<number, Participant>;
   getJar: () => JarState;
@@ -45,11 +100,14 @@ export interface BunkerSceneOptions {
   getCameraGoal: () => CameraGoal;
   getSelectedSlot: () => number | null;
   orbitOffset: { current: { yaw: number; pitch: number } };
+  zoomOffset?: { current: number };
   onHoverSlot: (slot: number | null) => void;
   onSelectPod: (slot: number, pos: [number, number, number], look: [number, number, number]) => void;
   onHoverLandmark?: (label: string | null) => void;
   onSelectLandmark?: (preset: LandmarkPreset) => void;
   onRegisterFocusPod?: (fn: (slot: number) => void) => void;
+  onRegisterTriggerWalkIn?: (fn: (slot: number, opts?: WalkInTriggerOpts) => void) => void;
+  onWalkInStatus?: (info: { slot: number; nickname: string; tier: number } | null) => void;
 }
 
 const DUEL_SCALE = 1.75;
@@ -426,39 +484,57 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   camera.lookAt(currentLook);
 
   const isMobileViewport = width < 768;
-  const bloomEnabled = !isMobileViewport;
+  const requestedQuality: BunkerQualityMode = opts.qualityMode ?? 'AUTO';
+  const effectiveQuality: 'ULTRA' | 'ECO' =
+    isMobileViewport || requestedQuality === 'ECO'
+      ? 'ECO'
+      : requestedQuality === 'ULTRA'
+        ? 'ULTRA'
+        : isLowPowerOrIntegratedGpu(isMobileViewport)
+          ? 'ECO'
+          : 'ULTRA';
+  opts.onResolvedQuality?.(effectiveQuality);
+
+  const bloomEnabled = effectiveQuality === 'ULTRA';
+  const computeCappedPixelRatio = (w: number, h: number): number => {
+    const rawDpr = Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.85 : 1.5);
+    const maxPixels = effectiveQuality === 'ECO' ? 1_850_000 : 2_300_000;
+    const areaScale = Math.min(1, Math.sqrt(maxPixels / Math.max(1, w * h * rawDpr * rawDpr)));
+    return Math.max(0.85, rawDpr * areaScale);
+  };
+
   let renderer: THREE.WebGLRenderer;
   try {
-    // On mobile (Apple TBDR / Adreno), native hardware MSAA in tile memory is nearly free AND
-    // eliminates jagged staircase squares without 13 offscreen HalfFloat EffectComposer passes!
+    // Native hardware MSAA backbuffer in ECO / Mobile eliminates jaggies in tile/backbuffer RAM
+    // without allocating ~450-750MB of offscreen HalfFloat EffectComposer + Bloom render targets!
     renderer = new THREE.WebGLRenderer({
-      antialias: isMobileViewport,
-      powerPreference: 'high-performance',
+      antialias: !bloomEnabled,
+      powerPreference: effectiveQuality === 'ECO' ? 'default' : 'high-performance',
     });
   } catch {
     return () => { };
   }
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, isMobileViewport ? 2 : 1.5);
+  const pixelRatio = computeCappedPixelRatio(width, height);
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(width, height);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = isMobileViewport ? 1.12 : 1.05;
+  renderer.toneMappingExposure = bloomEnabled ? 1.05 : 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.domElement.style.touchAction = 'pan-y';
   container.appendChild(renderer.domElement);
 
-  const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), isMobileViewport ? 4 : 8);
+  const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), effectiveQuality === 'ECO' ? 4 : 8);
 
-  // Desktop Post-processing: 2x MSAA render target + half-res high-threshold neon bloom.
-  // Mobile renders directly to hardware-MSAA Retina backbuffer (2.0x DPR) for crisp 60 FPS!
+  // Desktop ULTRA Post-processing: 2x MSAA UnsignedByte render target (50% less VRAM than HalfFloat) + high-threshold neon bloom.
+  // ECO / Mobile / Integrated GPUs render directly to hardware-MSAA backbuffer for silky 60 FPS & low RAM!
   let rt: THREE.WebGLRenderTarget | null = null;
   let composer: EffectComposer | null = null;
   let bloom: UnrealBloomPass | null = null;
   if (bloomEnabled) {
     rt = new THREE.WebGLRenderTarget(Math.floor(width * pixelRatio), Math.floor(height * pixelRatio), {
-      type: THREE.HalfFloatType,
+      type: THREE.UnsignedByteType,
       samples: 2,
     });
     composer = new EffectComposer(renderer, rt);
@@ -467,9 +543,9 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
-      0.34,
-      0.42,
-      1.25
+      0.32,
+      0.4,
+      1.05
     );
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
@@ -478,7 +554,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = isMobileViewport ? 0.52 : 0.34;
+  scene.environmentIntensity = bloomEnabled ? 0.34 : 0.52;
   pmrem.dispose();
 
   const texLoader = new THREE.TextureLoader();
@@ -486,9 +562,9 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const disposables: Array<{ dispose: () => void }> = [];
 
   // ---------------------------------------------------------------- Lights
-  scene.add(new THREE.HemisphereLight('#8fa0bc', '#0c111b', isMobileViewport ? 1.06 : 0.82));
+  scene.add(new THREE.HemisphereLight('#8fa0bc', '#0c111b', bloomEnabled ? 0.84 : 1.04));
 
-  const shadowRes = isMobileViewport ? 1024 : 1536;
+  const shadowRes = 1024;
   const stageKey = new THREE.SpotLight('#fff1d6', 540, 56, 0.64, 0.65, 1.55);
   stageKey.position.set(0, 28, 2);
   stageKey.target.position.set(0, 0, 0);
@@ -500,12 +576,11 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   stageKey.shadow.camera.far = 52;
   scene.add(stageKey, stageKey.target);
 
-  const hallKey = new THREE.SpotLight('#ffe2b5', isMobileViewport ? 860 : 760, 115, 1.18, 0.85, 1.4);
+  const hallKey = new THREE.SpotLight('#ffe2b5', bloomEnabled ? 760 : 860, 115, 1.18, 0.85, 1.4);
   hallKey.position.set(0, 38, 6);
   hallKey.target.position.set(0, 2, -22);
-  // Wide 115m cone would stretch 1024px into 14cm blocky shadow squares on mobile; keep crisp shadows focused on stageKey!
-  hallKey.castShadow = !isMobileViewport;
-  if (!isMobileViewport) {
+  hallKey.castShadow = bloomEnabled;
+  if (bloomEnabled) {
     hallKey.shadow.mapSize.set(shadowRes, shadowRes);
     hallKey.shadow.bias = -0.00035;
     hallKey.shadow.normalBias = 0.03;
@@ -514,7 +589,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   }
   scene.add(hallKey, hallKey.target);
 
-  if (!isMobileViewport) {
+  if (bloomEnabled) {
     // Dedicated architectural accent light on the Elevated North Champions Vault Portal
     const doorSpot = new THREE.SpotLight('#ffd699', 135, 60, 0.72, 0.75, 1.4);
     doorSpot.position.set(0, 27, -34);
@@ -533,22 +608,22 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   pitchGlow.position.set(0, 3.4, 0);
   scene.add(pitchGlow);
 
-  const leftWash = new THREE.PointLight('#F5A623', isMobileViewport ? 165 : 120, 66, 1.45);
+  const leftWash = new THREE.PointLight('#F5A623', bloomEnabled ? 120 : 165, 66, 1.45);
   leftWash.position.set(-30, 12, 2);
-  const rightWash = new THREE.PointLight('#38BDF8', isMobileViewport ? 165 : 120, 66, 1.45);
+  const rightWash = new THREE.PointLight('#38BDF8', bloomEnabled ? 120 : 165, 66, 1.45);
   rightWash.position.set(30, 12, 2);
   scene.add(leftWash, rightWash);
 
   // ---------------------------------------------------------------- Materials
   const floorTex = createConcreteTexture('floor');
-  floorTex.repeat.set(16, 16);
+  floorTex.repeat.set(18, 18);
   floorTex.anisotropy = maxAniso;
+  const floorRoughTex = createFloorRoughnessTexture();
+  floorRoughTex.repeat.set(18, 18);
+  floorRoughTex.anisotropy = maxAniso;
   const wallTex = createConcreteTexture('wall');
   wallTex.repeat.set(12, 2);
   wallTex.anisotropy = maxAniso;
-  const terraceTex = createConcreteTexture('wall');
-  terraceTex.repeat.set(8, 1);
-  terraceTex.anisotropy = maxAniso;
   const studioBackdropTex = texLoader.load(BUNKER_MEDIA.studioBackdrop);
   studioBackdropTex.wrapS = THREE.MirroredRepeatWrapping;
   studioBackdropTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -556,23 +631,24 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   studioBackdropTex.colorSpace = THREE.SRGBColorSpace;
   studioBackdropTex.minFilter = THREE.LinearMipmapLinearFilter;
   studioBackdropTex.anisotropy = maxAniso;
-  disposables.push(floorTex, wallTex, terraceTex, studioBackdropTex);
+  disposables.push(floorTex, floorRoughTex, wallTex, studioBackdropTex);
 
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
-    bumpMap: isMobileViewport ? null : floorTex,
-    bumpScale: 0.012,
-    color: '#959fb0',
-    roughness: 0.48,
-    metalness: 0.08,
+    roughnessMap: floorRoughTex,
+    bumpMap: effectiveQuality === 'ECO' ? null : floorTex,
+    bumpScale: 0.014,
+    color: '#b5c2d6',
+    roughness: 0.64,
+    metalness: 0.24,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     map: wallTex,
-    bumpMap: isMobileViewport ? null : wallTex,
+    bumpMap: effectiveQuality === 'ECO' ? null : wallTex,
     bumpScale: 0.018,
-    color: '#9ea8ba',
-    roughness: 0.9,
-    metalness: 0.02,
+    color: '#8894a8',
+    roughness: 0.88,
+    metalness: 0.04,
   });
   const studioBackdropMat = new THREE.MeshStandardMaterial({
     map: studioBackdropTex,
@@ -584,12 +660,12 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     side: THREE.BackSide,
   });
   const terraceMat = new THREE.MeshStandardMaterial({
-    map: terraceTex,
-    bumpMap: isMobileViewport ? null : terraceTex,
-    bumpScale: 0.014,
-    color: '#8a94a6',
-    roughness: 0.86,
-    metalness: 0.02,
+    map: wallTex,
+    bumpMap: effectiveQuality === 'ECO' ? null : wallTex,
+    bumpScale: 0.016,
+    color: '#5a6478',
+    roughness: 0.62,
+    metalness: 0.18,
   });
   const gunmetal = new THREE.MeshStandardMaterial({ color: '#1b212c', roughness: 0.38, metalness: 0.8 });
   const ledIntensity = bloomEnabled ? 2.2 : 1.08;
@@ -611,10 +687,35 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   lowerWall.receiveShadow = true;
   scene.add(lowerWall);
 
-  const mezzanineCornice = new THREE.Mesh(new THREE.TorusGeometry(57.45, 0.32, 12, 160), gunmetal);
+  const mezzanineCornice = new THREE.Mesh(new THREE.TorusGeometry(57.45, 0.32, 10, 96), gunmetal);
   mezzanineCornice.rotation.x = Math.PI / 2;
   mezzanineCornice.position.y = 8.45;
   scene.add(mezzanineCornice);
+
+  // Armored Acoustic Louver Wall Bays along the lower concrete perimeter (zero extra draw calls via batching!)
+  const acBayFrameGeo = rbox(16.2, 6.9, 0.24, 0.04, 1);
+  const acRibVGeo = rbox(0.22, 6.7, 0.32, 0.02, 1);
+  const acSlatHGeo = rbox(15.6, 0.14, 0.18, 0.02, 1);
+  for (let i = 0; i < 16; i++) {
+    if (i === 11 || i === 12 || i === 3 || i === 4) continue;
+    const bayAng = ((i + 0.5) / 16) * Math.PI * 2;
+    const bayGrp = new THREE.Group();
+    bayGrp.position.set(Math.cos(bayAng) * 57.35, 4.3, Math.sin(bayAng) * 57.35);
+    bayGrp.lookAt(0, 4.3, 0);
+    const backing = new THREE.Mesh(acBayFrameGeo, mats.blackMetal);
+    bayGrp.add(backing);
+    for (const rx of [-5.2, 0, 5.2]) {
+      const ribV = new THREE.Mesh(acRibVGeo, gunmetal);
+      ribV.position.set(rx, 0, 0.12);
+      bayGrp.add(ribV);
+    }
+    for (const sy of [-2.4, -1.2, 0, 1.2, 2.4]) {
+      const slat = new THREE.Mesh(acSlatHGeo, gunmetal);
+      slat.position.set(0, sy, 0.14);
+      bayGrp.add(slat);
+    }
+    scene.add(bayGrp);
+  }
 
   const upperStudioWall = new THREE.Mesh(
     new THREE.CylinderGeometry(57.6, 57.6, 23.0, 96, 1, true),
@@ -631,14 +732,14 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     [16.2, blueLed],
     [23.4, amberLed],
   ] as const) {
-    const hRing = new THREE.Mesh(new THREE.TorusGeometry(57.3, 0.068, 8, 180), rMat);
+    const hRing = new THREE.Mesh(new THREE.TorusGeometry(57.3, 0.068, 8, 96), rMat);
     hRing.rotation.x = Math.PI / 2;
     hRing.position.y = ry;
     scene.add(hRing);
   }
 
   // Coffered Studio Dome Ceiling + Oculus Light Rings + HVAC Duct Ring
-  const ceiling = new THREE.Mesh(new THREE.CircleGeometry(58, 96), wallMat);
+  const ceiling = new THREE.Mesh(new THREE.CircleGeometry(58, 72), wallMat);
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = 31.2;
   scene.add(ceiling);
@@ -647,12 +748,12 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     [28, blueLed],
     [42, amberLed],
   ] as const) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.12, 8, 160), m);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.12, 8, 96), m);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 30.8;
     scene.add(ring);
   }
-  const hvacDuct = new THREE.Mesh(new THREE.TorusGeometry(48.5, 0.52, 16, 128), gunmetal);
+  const hvacDuct = new THREE.Mesh(new THREE.TorusGeometry(48.5, 0.52, 12, 96), gunmetal);
   hvacDuct.rotation.x = Math.PI / 2;
   hvacDuct.position.y = 28.2;
   scene.add(hvacDuct);
@@ -759,7 +860,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     const mesh = new THREE.Mesh(geo, terraceMat);
     mesh.receiveShadow = true;
     mesh.castShadow = true;
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(innerR - 0.04, 0.045, 6, 160, a1 - a0), lipMat);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(innerR - 0.04, 0.045, 6, 96, a1 - a0), lipMat);
     lip.rotation.x = Math.PI / 2;
     lip.rotation.z = a0;
     lip.position.y = h + 0.05;
@@ -772,33 +873,142 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   makeTerrace(33.4, 40.4, 5.75, Math.PI * 0.03, Math.PI * 0.97, emeraldLed);
   makeTerrace(40.4, 48.0, 8.45, -Math.PI * 0.02, Math.PI * 1.02, amberLed);
 
-  // Radial Illuminated Stairways climbing the terrace risers
-  const stepBoxGeo = rbox(1.9, 0.26, 0.36, 0.03);
+  // Armored Gunmetal Fascia Ribs along every terrace riser (batched into 1 draw call!)
+  const riserConfigs: Array<[number, number, number, number, number, THREE.Material]> = [
+    [21.34, 1.25, 1.25, -Math.PI * 0.88, -Math.PI * 0.12, amberLed],
+    [26.74, 1.25, 2.1, -Math.PI * 0.92, -Math.PI * 0.08, blueLed],
+    [33.34, 3.35, 2.4, -Math.PI * 0.97, -Math.PI * 0.03, emeraldLed],
+    [40.34, 5.75, 2.7, -Math.PI * 1.02, Math.PI * 0.02, amberLed],
+  ];
+  for (const [r, yBot, segH, aMin, aMax, rLed] of riserConfigs) {
+    const ribGeo = rbox(0.24, Math.max(0.5, segH - 0.16), 0.14, 0.02, 1);
+    const ledSlitGeo = rbox(0.05, Math.max(0.4, segH - 0.34), 0.04, 0.01, 1);
+    const count = 26;
+    for (let k = 0; k <= count; k++) {
+      const ang = THREE.MathUtils.lerp(aMin, aMax, k / count);
+      if (Math.abs(ang + Math.PI * 0.5) < 0.06) continue;
+      if (r < 22 && (Math.abs(ang + Math.PI * 0.865) < 0.06 || Math.abs(ang + Math.PI * 0.135) < 0.06)) continue;
+      const rib = new THREE.Mesh(ribGeo, gunmetal);
+      rib.position.set(Math.cos(ang) * r, yBot + segH * 0.5, Math.sin(ang) * r);
+      rib.lookAt(0, yBot + segH * 0.5, 0);
+      const slit = new THREE.Mesh(ledSlitGeo, rLed);
+      slit.position.set(Math.cos(ang) * (r - 0.075), yBot + segH * 0.5, Math.sin(ang) * (r - 0.075));
+      slit.lookAt(0, yBot + segH * 0.5, 0);
+      scene.add(rib, slit);
+    }
+  }
+
+  // Monolithic Closed Architectural Stairways + Overlapping Treads + Chrome Handrails (zero floating step gaps!)
   const stepLedGeo = rbox(1.84, 0.022, 0.026, 0.005);
-  const stairRisers: Array<[number, number, number, number]> = [
-    [19.9, 0.0, 1.25, 4],
-    [25.4, 1.25, 3.35, 5],
-    [31.9, 3.35, 5.75, 5],
-    [38.9, 5.75, 8.45, 6],
+  const stanchionGeo = rbox(0.042, 0.88, 0.042, 0.01, 1);
+  const stairFlights: Array<[number, number, number, number, number]> = [
+    [19.68, 21.42, 0.0, 1.25, 5],
+    [25.08, 26.82, 1.25, 3.35, 7],
+    [31.58, 33.42, 3.35, 5.75, 8],
+    [38.54, 40.42, 5.75, 8.45, 9],
   ];
   for (const stairAng of [-Math.PI * 0.865, -Math.PI * 0.5, -Math.PI * 0.135]) {
-    for (const [rStart, y0, y1, steps] of stairRisers) {
+    for (const [rBot, rTop, y0, y1, steps] of stairFlights) {
+      const spanR = rTop - rBot;
+      const runPerStep = spanR / steps;
+      const treadDepth = runPerStep + 0.06;
+      const treadGeo = rbox(1.92, 0.055, treadDepth + 0.02, 0.012, 1);
+
       for (let s = 0; s < steps; s++) {
-        const frac = (s + 0.5) / steps;
-        const r = rStart + s * 0.34;
-        const y = THREE.MathUtils.lerp(y0, y1, frac);
+        const r = rBot + (s + 0.5) * runPerStep;
+        const topY = THREE.MathUtils.lerp(y0, y1, (s + 1) / steps);
+        const blockH = Math.max(0.18, topY - y0);
         const grp = new THREE.Group();
-        grp.position.set(Math.cos(stairAng) * r, y, Math.sin(stairAng) * r);
-        grp.lookAt(0, y, 0);
-        const stMesh = new THREE.Mesh(stepBoxGeo, gunmetal);
-        stMesh.castShadow = true;
-        stMesh.receiveShadow = true;
+        grp.position.set(Math.cos(stairAng) * r, 0, Math.sin(stairAng) * r);
+        grp.lookAt(0, 0, 0);
+
+        // Solid riser body extending all the way down to y0 (no floating air gaps!)
+        const riserBody = new THREE.Mesh(
+          new THREE.BoxGeometry(1.88, blockH, treadDepth),
+          terraceMat
+        );
+        riserBody.position.set(0, y0 + blockH * 0.5, 0);
+        riserBody.castShadow = bloomEnabled;
+        riserBody.receiveShadow = true;
+
+        // Top gunmetal tread cap + warm amber LED safety nosing strip
+        const tread = new THREE.Mesh(treadGeo, mats.blackMetal);
+        tread.position.set(0, topY - 0.02, 0.01);
+        tread.receiveShadow = true;
         const nosing = new THREE.Mesh(stepLedGeo, amberLed);
-        nosing.position.set(0, 0.132, 0.165);
-        grp.add(stMesh, nosing);
+        nosing.position.set(0, topY - 0.016, treadDepth * 0.5 + 0.015);
+
+        grp.add(riserBody, tread, nosing);
         scene.add(grp);
       }
+
+      // Full-length sloped gunmetal stringers + brushed-chrome tubular handrails + vertical stanchion posts
+      const midR = (rBot + rTop) * 0.5;
+      const midY = (y0 + y1) * 0.5;
+      const pitchAng = Math.atan2(y1 - y0, spanR);
+      const diagLen = Math.hypot(y1 - y0, spanR) + 0.24;
+      const fullStringerGeo = rbox(0.12, 0.28, diagLen, 0.02, 1);
+      const railBarGeo = new THREE.CylinderGeometry(0.024, 0.024, diagLen + 0.08, 10);
+      railBarGeo.rotateX(Math.PI / 2);
+
+      for (const sx of [-1, 1]) {
+        const strGrp = new THREE.Group();
+        strGrp.position.set(Math.cos(stairAng) * midR, midY, Math.sin(stairAng) * midR);
+        strGrp.lookAt(0, midY, 0);
+
+        const beam = new THREE.Mesh(fullStringerGeo, mats.blackMetal);
+        beam.position.set(sx * 1.0, 0, 0);
+        beam.rotation.x = -pitchAng;
+        const rail = new THREE.Mesh(railBarGeo, mats.chrome);
+        rail.position.set(sx * 1.0, 0.88, 0);
+        rail.rotation.x = -pitchAng;
+        strGrp.add(beam, rail);
+
+        for (const frac of [0.08, 0.5, 0.92]) {
+          const py = THREE.MathUtils.lerp(y0 - midY, y1 - midY, frac);
+          const pz = THREE.MathUtils.lerp(spanR * 0.5, -spanR * 0.5, frac);
+          const post = new THREE.Mesh(stanchionGeo, gunmetal);
+          post.position.set(sx * 1.0, py + 0.44, pz);
+          strGrp.add(post);
+        }
+        scene.add(strGrp);
+      }
     }
+  }
+
+  // Recessed Neon Floor Power Conduits + 3 Illuminated Player Walkout Portal Pads
+  const addFloorConduit = (x0: number, z0: number, x1: number, z1: number, mat: THREE.Material) => {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const grp = new THREE.Group();
+    grp.position.set((x0 + x1) * 0.5, 0.014, (z0 + z1) * 0.5);
+    grp.lookAt(x1, 0.014, z1);
+    const channel = new THREE.Mesh(rbox(0.56, 0.025, len, 0.008, 1), gunmetal);
+    const core = new THREE.Mesh(rbox(0.11, 0.032, len, 0.004, 1), mat);
+    grp.add(channel, core);
+    scene.add(grp);
+  };
+  addFloorConduit(-13.2, 1.8, -21.0, 3.8, amberLed);
+  addFloorConduit(13.2, 1.8, 21.0, 3.8, blueLed);
+
+  for (const stairAng of [-Math.PI * 0.865, -Math.PI * 0.5, -Math.PI * 0.135]) {
+    const r0 = stairAng === -Math.PI * 0.5 ? 7.6 : 11.2;
+    const r1 = 17.6;
+    addFloorConduit(
+      Math.cos(stairAng) * r0,
+      Math.sin(stairAng) * r0,
+      Math.cos(stairAng) * r1,
+      Math.sin(stairAng) * r1,
+      stairAng === -Math.PI * 0.5 ? amberLed : emeraldLed
+    );
+    // Walkout Spawn Portal Pad on arena floor
+    const px = Math.cos(stairAng) * 17.6;
+    const pz = Math.sin(stairAng) * 17.6;
+    const padDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.32, 0.04, 28), gunmetal);
+    padDisc.position.set(px, 0.02, pz);
+    const padRing = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.032, 8, 40), amberLed);
+    padRing.rotation.x = Math.PI / 2;
+    padRing.position.set(px, 0.042, pz);
+    scene.add(padDisc, padRing);
   }
 
   // Curved Tempered-Glass & Brushed-Chrome Safety Balustrade along back of Tier 4 (R = 47.8, y = 8.45..9.55)
@@ -869,6 +1079,33 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     scene.add(bcGrp);
   }
 
+  // Broadcast Camera Jib Crane on the South Production Flank (sculpted 4K broadcast realism)
+  const jibGrp = new THREE.Group();
+  jibGrp.position.set(-10.8, 0, 27.2);
+  jibGrp.lookAt(0, 3.0, 0);
+  const jibDais = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.75, 0.18, 28), gunmetal);
+  jibDais.position.y = 0.09;
+  const jibDaisLed = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.025, 6, 48), emeraldLed);
+  jibDaisLed.rotation.x = Math.PI / 2;
+  jibDaisLed.position.y = 0.1;
+  const jibTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, 1.85, 16), mats.blackMetal);
+  jibTurret.position.y = 1.08;
+  const jibArm = new THREE.Mesh(rbox(0.2, 0.24, 5.8, 0.03, 1), gunmetal);
+  jibArm.position.set(0, 2.75, 1.25);
+  jibArm.rotation.x = -0.34;
+  const jibCounterWeight = new THREE.Mesh(rbox(0.56, 0.38, 0.62, 0.04, 1), mats.blackMetal);
+  jibCounterWeight.position.set(0, 1.82, -1.35);
+  jibCounterWeight.rotation.x = -0.34;
+  const jibGimbal = new THREE.Mesh(rbox(0.46, 0.34, 0.56, 0.04, 1), gunmetal);
+  jibGimbal.position.set(0, 3.65, 3.85);
+  const jibLens = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.28, 16), mats.chrome);
+  jibLens.rotation.x = Math.PI / 2;
+  jibLens.position.set(0, 3.65, 4.2);
+  const jibTally = new THREE.Mesh(rbox(0.12, 0.045, 0.04, 0.01, 1), mats.psRed);
+  jibTally.position.set(0, 3.86, 3.9);
+  jibGrp.add(jibDais, jibDaisLed, jibTurret, jibArm, jibCounterWeight, jibGimbal, jibLens, jibTally);
+  scene.add(jibGrp);
+
   // ---------------------------------------------------------------- Stage + 3D Pitch Diorama (Goals, Flags, Live Tactical Pucks & Ball, PTZ Cams)
   const stageGeo = new THREE.ExtrudeGeometry(roundedRectShape(25, 14.5, 2.2), {
     depth: 0.85,
@@ -902,7 +1139,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   const bandCurve = new THREE.CurvePath<THREE.Vector3>();
   const bandPts = roundedRectShape(25.25, 14.75, 2.3).getPoints(24).map((p) => new THREE.Vector3(p.x, 0.5, -p.y));
   bandCurve.add(new THREE.CatmullRomCurve3(bandPts, true));
-  const band = new THREE.Mesh(new THREE.TubeGeometry(bandCurve.curves[0] as THREE.CatmullRomCurve3, 240, 0.045, 8, true), amberLed);
+  const band = new THREE.Mesh(new THREE.TubeGeometry(bandCurve.curves[0] as THREE.CatmullRomCurve3, 128, 0.045, 8, true), amberLed);
   scene.add(band);
 
   const STAGE_TOP = 0.97;
@@ -1051,8 +1288,8 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   disposables.push(liveMatchScreenMat, lobbyScreenMat);
 
   let videoScreenMat: THREE.MeshBasicMaterial;
-  if (isMobileViewport) {
-    // Pause hidden background MP4 decode on mobile so iOS WKWebView never stalls on 60Hz gl.texImage2D(video)!
+  if (effectiveQuality === 'ECO') {
+    // Pause background MP4 decode on Mobile / <=8GB RAM / Integrated GPU to save ~180MB media & VRAM!
     opts.videoEl?.pause();
     videoScreenMat = liveMatchScreenMat;
   } else {
@@ -1070,16 +1307,66 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     disposables.push(videoScreenMat);
   }
 
-  // Overhead circular steel truss ring + 3D moving-head spotlight fixtures + feather-soft GLSL volumetric cones
-  const trussRing = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.16, 12, 96), gunmetal);
+  // Overhead circular steel concert box-truss ring + cross-bracing + 6 wash fixtures + radial spans
+  const trussRing = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.16, 10, 72), gunmetal);
   trussRing.rotation.x = Math.PI / 2;
   trussRing.position.y = 20.6;
-  const trussRingUpper = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.12, 10, 96), gunmetal);
+  const trussRingUpper = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.12, 8, 72), gunmetal);
   trussRingUpper.rotation.x = Math.PI / 2;
   trussRingUpper.position.y = 21.3;
   scene.add(trussRing, trussRingUpper);
 
-  // Duel stations on stage
+  const trussPostGeo = rbox(0.11, 0.72, 0.11, 0.02, 1);
+  const trussDiagGeo = rbox(0.08, 1.48, 0.08, 0.02, 1);
+  const trussCableGeo = new THREE.CylinderGeometry(0.032, 0.032, 9.9, 8);
+  const trussSpanGeo = rbox(0.32, 0.42, 18.5, 0.04, 1);
+  for (let k = 0; k < 24; k++) {
+    const a = (k / 24) * Math.PI * 2;
+    const tx = Math.cos(a) * 9.6;
+    const tz = Math.sin(a) * 9.6;
+    const post = new THREE.Mesh(trussPostGeo, gunmetal);
+    post.position.set(tx, 20.95, tz);
+    post.lookAt(0, 20.95, 0);
+    const diag = new THREE.Mesh(trussDiagGeo, mats.blackMetal);
+    const aMid = ((k + 0.5) / 24) * Math.PI * 2;
+    diag.position.set(Math.cos(aMid) * 9.6, 20.95, Math.sin(aMid) * 9.6);
+    diag.lookAt(0, 20.95, 0);
+    diag.rotation.z = k % 2 === 0 ? 1.08 : -1.08;
+    scene.add(post, diag);
+
+    if (k % 3 === 0) {
+      const cable = new THREE.Mesh(trussCableGeo, mats.blackMetal);
+      cable.position.set(tx, 26.25, tz);
+      scene.add(cable);
+    }
+  }
+  for (const spanAng of [Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.25, -Math.PI * 0.75]) {
+    const span = new THREE.Mesh(trussSpanGeo, gunmetal);
+    span.position.set(Math.cos(spanAng) * 18.8, 21.05, Math.sin(spanAng) * 18.8);
+    span.lookAt(0, 21.05, 0);
+    scene.add(span);
+  }
+  for (const [wAng, wMat] of [
+    [Math.PI * 0.25, blueLed],
+    [Math.PI * 0.75, amberLed],
+    [-Math.PI * 0.25, blueLed],
+    [-Math.PI * 0.75, amberLed],
+    [Math.PI * 0.5, emeraldLed],
+    [-Math.PI * 0.5, amberLed],
+  ] as const) {
+    const wf = new THREE.Group();
+    wf.position.set(Math.cos(wAng) * 9.6, 20.32, Math.sin(wAng) * 9.6);
+    wf.lookAt(0, 6.5, 0);
+    const housing = new THREE.Mesh(rbox(0.42, 0.36, 0.52, 0.04, 1), mats.blackMetal);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 14), wMat);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.z = 0.27;
+    wf.add(housing, lens);
+    scene.add(wf);
+  }
+
+  // Duel stations on stage + Live Animated 3D Pro Duelists
+  const stageDuelists: ArticulatedEsportsPlayer[] = [];
   for (const [x, ledHex, accent] of [
     [-8.6, '#F5C451', mats.leatherGold],
     [8.6, '#00F59B', mats.leatherEmerald],
@@ -1093,6 +1380,17 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     st.group.scale.setScalar(DUEL_SCALE);
     st.group.position.set(x, STAGE_TOP, 0);
     st.group.lookAt(0, STAGE_TOP, 0);
+
+    const duelist = buildArticulatedEsportsPlayer(mats, {
+      accentHex: ledHex,
+      ledHex,
+      withShadow: false,
+    });
+    poseEsportsPlayerSeated(duelist, 0.15, 0);
+    st.group.add(duelist.root);
+    stageDuelists.push(duelist);
+    disposables.push(duelist);
+
     scene.add(st.group);
     disposables.push(st.led);
 
@@ -1109,7 +1407,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     fixture.add(yoke, head, lens);
     scene.add(fixture);
 
-    // Soft-faded GLSL volumetric cone (zero hard top/bottom cuts, fresnel silhouette fade)
+    // Refined crisp GLSL volumetric beam (no background green haze wash-out!)
     const beamMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -1134,17 +1432,39 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
         varying vec3 vNormalW;
         varying vec3 vViewDir;
         void main() {
-          float vFade = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.12, vUv.y);
-          float rim = pow(abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.75);
-          float alpha = vFade * rim * 0.055;
+          float vFade = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.14, vUv.y);
+          float rim = pow(abs(dot(normalize(vNormalW), normalize(vViewDir))), 2.25);
+          float alpha = vFade * rim * 0.036;
           gl_FragColor = vec4(uColor, alpha);
         }
       `,
     });
     disposables.push(beamMat);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 3.8, 18.6, 40, 1, true), beamMat);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 2.55, 18.6, 36, 1, true), beamMat);
     beam.position.set(x, 10.4, 0);
     scene.add(beam);
+
+    // Subtle additive floor spotlight pool beneath each duel pod
+    const poolMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uColor: { value: new THREE.Color(ledHex) } },
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uColor; varying vec2 vUv;
+        void main(){
+          float d = length(vUv - 0.5) * 2.0;
+          float a = smoothstep(1.0, 0.18, d) * 0.22;
+          gl_FragColor = vec4(uColor, a);
+        }
+      `,
+    });
+    disposables.push(poolMat);
+    const floorPool = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.2), poolMat);
+    floorPool.rotation.x = -Math.PI / 2;
+    floorPool.position.set(x, STAGE_TOP + 0.015, 0);
+    scene.add(floorPool);
   }
 
   // ---------------------------------------------------------------- Jumbotron
@@ -1156,17 +1476,39 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     [-4.4, 4.4],
     [4.4, 4.4],
   ]) {
-    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 14, 8), mats.chrome);
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 14, 8), mats.blackMetal);
     cable.position.set(cx, 8.5, cz);
     jumbo.add(cable);
+    // Rigging diagonal truss spider arms above Jumbotron roof
+    const arm = new THREE.Mesh(rbox(0.18, 0.18, 6.2, 0.03), gunmetal);
+    arm.position.set(cx * 0.5, 3.65, cz * 0.5);
+    arm.lookAt(0, 4.35, 0);
+    jumbo.add(arm);
   }
   const chassis = new THREE.Mesh(rbox(11, 6.2, 11, 0.45, 4), mats.blackMetal);
   jumbo.add(chassis);
-  const trimTop = new THREE.Mesh(rbox(11.25, 0.16, 11.25, 0.08, 2), amberLed);
-  trimTop.position.y = 3.15;
-  const trimBot = new THREE.Mesh(rbox(11.25, 0.14, 11.25, 0.07, 2), emeraldLed);
-  trimBot.position.y = -3.15;
-  jumbo.add(trimTop, trimBot);
+  // Armored gunmetal top gantry cap + crisp thin perimeter LED edge rails (replaces flat yellow slab!)
+  const roofCap = new THREE.Mesh(rbox(10.85, 0.28, 10.85, 0.08, 2), gunmetal);
+  roofCap.position.y = 3.16;
+  const roofHub = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.5, 0.45, 16), mats.blackMetal);
+  roofHub.position.y = 3.45;
+  jumbo.add(roofCap, roofHub);
+  for (const [rx, rz, w, d] of [
+    [0, 5.56, 11.2, 0.14],
+    [0, -5.56, 11.2, 0.14],
+    [5.56, 0, 0.14, 11.2],
+    [-5.56, 0, 0.14, 11.2],
+  ] as const) {
+    const topRailBar = new THREE.Mesh(rbox(w, 0.12, d, 0.03, 1), amberLed);
+    topRailBar.position.set(rx, 3.16, rz);
+    const botRailBar = new THREE.Mesh(rbox(w, 0.12, d, 0.03, 1), emeraldLed);
+    botRailBar.position.set(rx, -3.14, rz);
+    jumbo.add(topRailBar, botRailBar);
+  }
+  const underHalo = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.08, 8, 64), emeraldLed);
+  underHalo.rotation.x = Math.PI / 2;
+  underHalo.position.y = -3.25;
+  jumbo.add(underHalo);
 
   // 4 Suspended Concert Line-Array Speaker Hangs beneath the Jumbotron corners
   const spkBoxGeo = rbox(1.15, 0.34, 0.68, 0.04);
@@ -1414,7 +1756,7 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   trophy.position.y = 2.56;
   const trophyCrown = trophy.getObjectByName('trophyCrown') ?? null;
 
-  // Curved Dark-Obsidian Architectural Museum Apse Backdrop (pure black-velvet contrast behind the 3D gold blades!)
+  // Curved Dark-Obsidian Architectural Museum Apse Backdrop + Gold Ribs + Museum Glass Wings
   const apseMat = new THREE.MeshStandardMaterial({
     color: '#06080f',
     roughness: 0.92,
@@ -1428,6 +1770,37 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   );
   apseWall.position.set(0, 3.45, -0.2);
   shrine.add(apseWall);
+
+  // Vertical gold architectural ribs + rotating holographic floor dais ring
+  for (const ribAng of [Math.PI - 0.34, Math.PI, Math.PI + 0.34]) {
+    const rib = new THREE.Mesh(rbox(0.08, 6.1, 0.08, 0.02), mats.gold);
+    rib.position.set(Math.sin(ribAng) * 3.04, 3.45, -0.2 + Math.cos(ribAng) * 3.04);
+    shrine.add(rib);
+  }
+  const glassWingL = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.25, 3.25, 4.6, 24, 1, true, Math.PI * 0.48, Math.PI * 0.2),
+    mats.glass
+  );
+  glassWingL.position.set(0, 2.85, 0.05);
+  const glassWingR = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.25, 3.25, 4.6, 24, 1, true, Math.PI * 1.32, Math.PI * 0.2),
+    mats.glass
+  );
+  glassWingR.position.set(0, 2.85, 0.05);
+  shrine.add(glassWingL, glassWingR);
+
+  const shrineFloorHalo = new THREE.Group();
+  shrineFloorHalo.name = 'shrineFloorHalo';
+  shrineFloorHalo.position.y = 0.55;
+  const segGeo = new THREE.TorusGeometry(2.15, 0.025, 6, 18, Math.PI * 0.28);
+  disposables.push(segGeo);
+  for (let k = 0; k < 4; k++) {
+    const seg = new THREE.Mesh(segGeo, k % 2 === 0 ? daisGoldLed : shrineBlueLed);
+    seg.rotation.x = Math.PI / 2;
+    seg.rotation.z = (k / 4) * Math.PI * 2;
+    shrineFloorHalo.add(seg);
+  }
+  shrine.add(shrineFloorHalo);
 
   // Overhead Halo Canopy Ring + Framing Ukrainian Gold & Blue Light Pillars on the Apse Edges
   const canopyRing = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.07, 12, 96), mats.marble);
@@ -1460,8 +1833,8 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     columnCap,
     trophy
   );
-  if (!isMobileViewport) {
-    // Controlled 3-Point Jewelry Spotlights on Desktop (on mobile, boosted PMREM RoomEnvironment IBL sculpts 24K gold at zero extra light cost!)
+  if (bloomEnabled) {
+    // Controlled 3-Point Jewelry Spotlights on Desktop ULTRA (ECO/Mobile uses boosted PMREM IBL at zero light cost!)
     const trophyKeySpot = new THREE.SpotLight('#ffdfa0', 26, 16, 0.52, 0.65, 1.4);
     trophyKeySpot.position.set(-2.6, 7.6, 4.2);
     trophyKeySpot.target = trophy;
@@ -1512,38 +1885,100 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   switcher.position.set(0, 0.44 + 0.76 * 1.45, 0.22);
   varBay.add(switcher);
 
-  // Twin 19-inch AI Auto-VAR GPU Server Racks flanking the bay
+  // Twin 19-inch AI Auto-VAR GPU Server Racks + Floor Cable Conduits
   for (const sx of [-1, 1]) {
     const rack = buildServerRack(mats, emeraldLed, blueLed);
     rack.scale.setScalar(1.25);
     rack.position.set(sx * 2.55, 0.44, -1.15);
     rack.rotation.y = sx * -0.45;
     varBay.add(rack);
+
+    const floorCable = new THREE.Mesh(rbox(0.14, 0.04, 1.35, 0.01, 1), gunmetal);
+    floorCable.position.set(sx * 1.9, 0.46, -0.7);
+    floorCable.rotation.y = sx * -0.55;
+    const cableGlow = new THREE.Mesh(rbox(0.035, 0.05, 1.28, 0.005, 1), blueLed);
+    cableGlow.position.set(sx * 1.9, 0.465, -0.7);
+    cableGlow.rotation.y = sx * -0.55;
+    varBay.add(floorCable, cableGlow);
   }
 
-  // Overhead Cyan Halo Canopy Arch physically anchored on two vertical gunmetal & LED columns
-  const varCanopy = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.065, 10, 96), gunmetal);
+  // Holographic AI OCR Scan Ring rotating over Replay Switcher
+  const varHoloRing = new THREE.Group();
+  varHoloRing.name = 'varHoloRing';
+  varHoloRing.position.set(0, 0.44 + 1.35, 0.22);
+  const holoLoop1 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.012, 6, 36), emeraldLed);
+  holoLoop1.rotation.x = Math.PI / 2;
+  const holoLoop2 = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.009, 6, 32), blueLed);
+  holoLoop2.rotation.set(Math.PI / 3, 0.3, 0);
+  varHoloRing.add(holoLoop1, holoLoop2);
+  varBay.add(varHoloRing);
+
+  // Overhead Cyan Halo Canopy Arch physically anchored on Armored Broadcast Gantry Columns + Header Sign
+  const varCanopy = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.08, 12, 96), gunmetal);
   varCanopy.rotation.x = Math.PI / 2;
   varCanopy.position.set(0, 5.15, -0.35);
-  const varCanopyGlow = new THREE.Mesh(new THREE.TorusGeometry(2.36, 0.024, 8, 96), blueLed);
+  const varCanopyGlow = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.028, 8, 96), blueLed);
   varCanopyGlow.rotation.x = Math.PI / 2;
-  varCanopyGlow.position.set(0, 5.1, -0.35);
+  varCanopyGlow.position.set(0, 5.09, -0.35);
   varBay.add(varCanopy, varCanopyGlow);
   for (const sx of [-1, 1]) {
-    const post = new THREE.Mesh(rbox(0.14, 4.75, 0.14, 0.03), gunmetal);
+    const post = new THREE.Mesh(rbox(0.24, 4.82, 0.3, 0.04), gunmetal);
     post.position.set(sx * 2.42, 2.8, -0.35);
-    const postLed = new THREE.Mesh(rbox(0.03, 4.4, 0.03, 0.008), blueLed);
-    postLed.position.set(sx * 2.34, 2.8, -0.26);
-    varBay.add(post, postLed);
+    const postLed = new THREE.Mesh(rbox(0.036, 4.45, 0.036, 0.01), blueLed);
+    postLed.position.set(sx * 2.28, 2.8, -0.22);
+    const gusset = new THREE.Mesh(rbox(0.45, 0.14, 0.22, 0.02), mats.blackMetal);
+    gusset.position.set(sx * 2.22, 4.92, -0.35);
+    gusset.rotation.z = sx * -0.48;
+    varBay.add(post, postLed, gusset);
   }
 
-  // Referee chair angled in 3/4 view toward the triple VAR screens so screens stay unobstructed
+  // Overhead "AI AUTO-VAR • GEMINI VISION OCR" LED Marquee Sign
+  const varSignCanvas = document.createElement('canvas');
+  varSignCanvas.width = 512;
+  varSignCanvas.height = 96;
+  const vsCtx = varSignCanvas.getContext('2d')!;
+  vsCtx.fillStyle = '#060c18';
+  vsCtx.fillRect(0, 0, 512, 96);
+  vsCtx.strokeStyle = '#38BDF8';
+  vsCtx.lineWidth = 4;
+  vsCtx.strokeRect(4, 4, 504, 88);
+  vsCtx.fillStyle = '#00F59B';
+  vsCtx.font = '900 28px system-ui, sans-serif';
+  vsCtx.textAlign = 'center';
+  vsCtx.textBaseline = 'middle';
+  vsCtx.fillText('AI AUTO-VAR • GEMINI OCR', 256, 48);
+  const varSignTex = new THREE.CanvasTexture(varSignCanvas);
+  varSignTex.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(varSignTex);
+  const varSignMat = new THREE.MeshBasicMaterial({ map: varSignTex, toneMapped: false });
+  disposables.push(varSignMat);
+  const varSignMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.48), varSignMat);
+  varSignMesh.position.set(0, 5.15, 2.15);
+  varBay.add(varSignMesh);
+
+  // Referee chair angled in 3/4 view toward the triple VAR screens + Seated 3D AI-VAR Referee!
   const refChair = buildGamingChair(mats, mats.leatherBlue);
   refChair.scale.setScalar(1.45);
   refChair.position.set(1.25, 0.44, 1.15);
   refChair.rotation.y = -2.35;
   varBay.add(refChair);
-  if (!isMobileViewport) {
+
+  const refereeAnchor = new THREE.Group();
+  refereeAnchor.position.set(1.25, 0.44, 1.15);
+  refereeAnchor.rotation.y = -2.27;
+  refereeAnchor.scale.setScalar(1.45);
+  const refereePlayer = buildArticulatedEsportsPlayer(mats, {
+    accentHex: '#38BDF8',
+    ledHex: '#38BDF8',
+    withShadow: false,
+  });
+  // Compensate local -0.32 offset of chair vs anchor positioned directly at chair origin
+  refereePlayer.root.position.set(0, 0, 0.32);
+  poseEsportsPlayerSeated(refereePlayer, 0, 0);
+  refereeAnchor.add(refereePlayer.root);
+  varBay.add(refereeAnchor);
+  disposables.push(refereePlayer);
+  if (bloomEnabled) {
     const varSpot = new THREE.SpotLight('#bae6fd', 95, 16, 0.55, 0.6, 1.4);
     varSpot.position.set(0, 8.8, 2.2);
     varSpot.target = refDesk;
@@ -1561,6 +1996,13 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
       mobilePos: THREE.Vector3;
       mobileLook: THREE.Vector3;
       tier: number;
+      ang: number;
+      radius: number;
+      elev: number;
+      scale: number;
+      px: number;
+      pz: number;
+      matrix: THREE.Matrix4;
     }
   >();
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
@@ -1661,26 +2103,35 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
       const S = bt.scale;
       podMeta.set(slot, {
         tier: bt.tier,
+        ang,
+        radius: bt.radius,
+        elev: bt.elev,
+        scale: bt.scale,
+        px,
+        pz,
+        matrix: xformHelper.matrix.clone(),
+        // Close over-the-shoulder Pro Cockpit framing: Curved OLED Monitor + PS5 Pro + DualSense crystal clear
+        // while keeping right-hand booking card & central 1v1 stadium sightline completely unobstructed!
         pos: new THREE.Vector3(
-          px + outward.x * (1.86 * S) + rightCam.x * (0.82 * S),
-          bt.elev + 1.84 * S,
-          pz + outward.z * (1.86 * S) + rightCam.z * (0.82 * S)
+          px + outward.x * (0.9 * S) + rightCam.x * (0.58 * S),
+          bt.elev + 1.56 * S,
+          pz + outward.z * (0.9 * S) + rightCam.z * (0.58 * S)
         ),
         look: new THREE.Vector3(
-          px * 0.22,
-          THREE.MathUtils.lerp(1.9, bt.elev + 0.72 * S, 0.48),
-          pz * 0.22
+          px - outward.x * (0.64 * S) - rightCam.x * (0.14 * S),
+          bt.elev + 1.24 * S,
+          pz - outward.z * (0.64 * S) - rightCam.z * (0.14 * S)
         ),
-        // Portrait iPhone framing: peeks cleanly past chair shoulder so Curved OLED Monitor + PS5 Pro + DualSense sit dead-center in the upper half of screen above the Bottom Sheet!
+        // Portrait iPhone framing: peeks cleanly past chair shoulder so Curved OLED Monitor + PS5 Pro + DualSense sit dead-center above the Bottom Sheet!
         mobilePos: new THREE.Vector3(
-          px + outward.x * (1.48 * S) + rightCam.x * (0.58 * S),
-          bt.elev + 1.72 * S,
-          pz + outward.z * (1.48 * S) + rightCam.z * (0.58 * S)
+          px + outward.x * (0.98 * S) + rightCam.x * (0.5 * S),
+          bt.elev + 1.58 * S,
+          pz + outward.z * (0.98 * S) + rightCam.z * (0.5 * S)
         ),
         mobileLook: new THREE.Vector3(
-          px - outward.x * (4.6 * S) - rightCam.x * (0.12 * S),
-          bt.elev - 1.25 * S,
-          pz - outward.z * (4.6 * S) - rightCam.z * (0.12 * S)
+          px - outward.x * (0.64 * S),
+          bt.elev + 0.96 * S,
+          pz - outward.z * (0.64 * S)
         ),
       });
     }
@@ -1694,8 +2145,8 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     lobbyScreenMat,
     disposables,
     {
-      bloomEnabled: !isMobileViewport,
-      castShadows: !isMobileViewport,
+      bloomEnabled,
+      castShadows: bloomEnabled,
       maxAnisotropy: maxAniso,
     }
   );
@@ -1732,8 +2183,256 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     );
   });
 
+  // ---------------------------------------------------------------- Articulated 3D Player Walk-In & Sit-Down Controller
+  const walkInGroup = new THREE.Group();
+  walkInGroup.name = 'walkInPlayers';
+  scene.add(walkInGroup);
+
+  interface WalkWaypoint {
+    pos: THREE.Vector3;
+    isStair: boolean;
+    scale: number;
+  }
+  interface ActiveWalkJob {
+    slot: number;
+    tier: number;
+    nickname: string;
+    followCamera: boolean;
+    pts: WalkWaypoint[];
+    cumDist: number[];
+    totalDist: number;
+    walkDur: number;
+    sitDur: number;
+    elapsed: number;
+    sitStartWorld: THREE.Vector3;
+    sitEndWorld: THREE.Vector3;
+    seatedYaw: number;
+    podScale: number;
+    beaconPos: THREE.Vector3;
+    accentHex: string;
+  }
+  interface WalkerActor {
+    player: ArticulatedEsportsPlayer;
+    badgeSprite: THREE.Sprite;
+    badgeCanvas: HTMLCanvasElement;
+    badgeCtx: CanvasRenderingContext2D;
+    badgeTex: THREE.CanvasTexture;
+    beaconRing: THREE.Mesh;
+    beaconMat: THREE.MeshBasicMaterial;
+    job: ActiveWalkJob | null;
+    curYaw: number;
+    hasYaw: boolean;
+  }
+
+  const walkInPool: WalkerActor[] = [];
+  const walkingSlots = new Set<number>();
+  let cameraFollowSlot: number | null = null;
+  const beaconGeo = new THREE.TorusGeometry(1.16, 0.042, 8, 48);
+  disposables.push(beaconGeo);
+
+  for (let w = 0; w < 3; w++) {
+    const player = buildArticulatedEsportsPlayer(mats, {
+      accentHex: '#F5C451',
+      ledHex: '#F5C451',
+      withShadow: true,
+    });
+    player.root.visible = false;
+
+    const bc = document.createElement('canvas');
+    bc.width = 320;
+    bc.height = 76;
+    const bctx = bc.getContext('2d')!;
+    const btex = new THREE.CanvasTexture(bc);
+    btex.colorSpace = THREE.SRGBColorSpace;
+    const bmat = new THREE.SpriteMaterial({ map: btex, transparent: true, depthWrite: false });
+    const badgeSprite = new THREE.Sprite(bmat);
+    badgeSprite.scale.set(1.65, 0.4, 1);
+    badgeSprite.position.set(0, 1.98, 0);
+    player.root.add(badgeSprite);
+
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: '#F5C451',
+      transparent: true,
+      opacity: 0.85,
+      toneMapped: false,
+    });
+    const beaconRing = new THREE.Mesh(beaconGeo, beaconMat);
+    beaconRing.rotation.x = Math.PI / 2;
+    beaconRing.visible = false;
+
+    walkInGroup.add(player.root, beaconRing);
+    disposables.push(player, btex, bmat, beaconMat);
+
+    walkInPool.push({
+      player,
+      badgeSprite,
+      badgeCanvas: bc,
+      badgeCtx: bctx,
+      badgeTex: btex,
+      beaconRing,
+      beaconMat,
+      job: null,
+      curYaw: 0,
+      hasYaw: false,
+    });
+  }
+
+  const drawWalkerTag = (actor: WalkerActor, slot: number, nickname: string, hex: string) => {
+    const c = actor.badgeCtx;
+    c.clearRect(0, 0, 320, 76);
+    c.fillStyle = 'rgba(5, 9, 18, 0.92)';
+    c.beginPath();
+    c.roundRect(10, 10, 300, 56, 22);
+    c.fill();
+    c.strokeStyle = hex;
+    c.lineWidth = 4;
+    c.stroke();
+    c.fillStyle = hex;
+    c.font = '900 24px system-ui, -apple-system, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const numStr = slot < 100 ? String(slot).padStart(2, '0') : String(slot);
+    c.fillText(`#${numStr} ${nickname.slice(0, 11)}`, 160, 39);
+    actor.badgeTex.needsUpdate = true;
+  };
+
+  const triggerWalkIn = (slot: number, wOpts?: WalkInTriggerOpts) => {
+    const meta = podMeta.get(slot);
+    if (!meta) return;
+
+    const part = opts.getParticipantBySlot().get(slot);
+    const rawNick = wOpts?.nickname || part?.nickname || 'Гравець';
+    const nickname = rawNick.replace(/^BRS_/i, '');
+    const isClub = wOpts?.isClub ?? (part?.badge === 'BROTHERS_CLUB' || /^BRS_/i.test(rawNick));
+    const accentHex = isClub ? '#F5C451' : '#00F59B';
+    const followCamera = Boolean(wOpts?.followCamera);
+
+    // Cancel any existing job on the same slot or grab a free walker (recycle oldest if busy)
+    let actor = walkInPool.find((a) => a.job?.slot === slot) ?? walkInPool.find((a) => !a.job);
+    if (!actor) {
+      actor = walkInPool.reduce((oldest, cur) =>
+        (cur.job?.elapsed ?? 0) > (oldest.job?.elapsed ?? 0) ? cur : oldest
+      );
+    }
+    if (actor.job) {
+      walkingSlots.delete(actor.job.slot);
+      if (cameraFollowSlot === actor.job.slot) cameraFollowSlot = null;
+    }
+
+    // Center grand stairway (-0.5π) cuts through all 4 tiers cleanly; Tier 1 wings also allow side stairways
+    const stairChoices = meta.tier === 1 ? [-Math.PI * 0.865, -Math.PI * 0.5, -Math.PI * 0.135] : [-Math.PI * 0.5];
+    let stairAng = stairChoices[0];
+    let bestDiff = Infinity;
+    for (const sa of stairChoices) {
+      const d = Math.abs(meta.ang - sa);
+      if (d < bestDiff) {
+        bestDiff = d;
+        stairAng = sa;
+      }
+    }
+
+    const polar = (a: number, r: number, y: number) => new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+    const podWorld = (lx: number, ly: number, lz: number) => new THREE.Vector3(lx, ly, lz).applyMatrix4(meta.matrix);
+
+    const pts: WalkWaypoint[] = [
+      { pos: polar(stairAng, 17.6, 0), isStair: false, scale: 1.0 },
+      { pos: polar(stairAng, 19.65, 0), isStair: false, scale: 1.0 },
+      { pos: polar(stairAng, 21.45, 1.26), isStair: true, scale: 0.93 },
+    ];
+    if (meta.tier >= 2) {
+      pts.push({ pos: polar(stairAng, 25.15, 1.26), isStair: false, scale: 0.94 });
+      pts.push({ pos: polar(stairAng, 26.95, 3.36), isStair: true, scale: 0.97 });
+    }
+    if (meta.tier >= 3) {
+      pts.push({ pos: polar(stairAng, 31.65, 3.36), isStair: false, scale: 0.98 });
+      pts.push({ pos: polar(stairAng, 33.55, 5.76), isStair: true, scale: 1.0 });
+    }
+    if (meta.tier >= 4) {
+      pts.push({ pos: polar(stairAng, 38.65, 5.76), isStair: false, scale: 1.02 });
+      pts.push({ pos: polar(stairAng, 40.75, 8.46), isStair: true, scale: 1.04 });
+    }
+
+    const walkR = [22.35, 28.05, 34.75, 41.95][meta.tier - 1] ?? 22.35;
+    const stairLanding = polar(stairAng, walkR, meta.elev);
+    pts.push({ pos: stairLanding, isStair: false, scale: meta.scale });
+
+    const candPlus = podWorld(0.86, 0, 1.08);
+    const candMinus = podWorld(-0.86, 0, 1.08);
+    const sideSign = candPlus.distanceToSquared(stairLanding) < candMinus.distanceToSquared(stairLanding) ? 1 : -1;
+    const entryWorld = podWorld(sideSign * 0.86, 0, 1.08);
+    const entryAng = Math.atan2(entryWorld.z, entryWorld.x);
+
+    const angDelta = entryAng - stairAng;
+    const arcSteps = Math.max(2, Math.ceil(Math.abs(angDelta) / 0.045));
+    for (let s = 1; s <= arcSteps; s++) {
+      const a = THREE.MathUtils.lerp(stairAng, entryAng, s / arcSteps);
+      pts.push({ pos: polar(a, walkR, meta.elev), isStair: false, scale: meta.scale });
+    }
+
+    pts.push({ pos: podWorld(sideSign * 0.88, 0, 0.92), isStair: false, scale: meta.scale });
+    pts.push({ pos: podWorld(sideSign * 0.88, 0, -0.18), isStair: false, scale: meta.scale });
+    pts.push({ pos: podWorld(sideSign * 0.42, 0.15, -0.22), isStair: true, scale: meta.scale });
+    const sitStartWorld = podWorld(0, 0.15, -0.18);
+    pts.push({ pos: sitStartWorld, isStair: false, scale: meta.scale });
+
+    const cumDist: number[] = [0];
+    let totalDist = 0;
+    for (let i = 1; i < pts.length; i++) {
+      totalDist += pts[i].pos.distanceTo(pts[i - 1].pos);
+      cumDist.push(totalDist);
+    }
+
+    const walkDur = THREE.MathUtils.clamp(totalDist / 5.4, 2.4, 4.1);
+    const sitDur = 0.95;
+
+    actor.player.accentMat.color.set(accentHex);
+    actor.player.ledMat.color.set(accentHex).multiplyScalar(bloomEnabled ? 1.85 : 1.05);
+    actor.beaconMat.color.set(accentHex);
+    drawWalkerTag(actor, slot, nickname, accentHex);
+
+    actor.player.root.position.copy(pts[0].pos);
+    actor.player.root.scale.setScalar(pts[0].scale);
+    actor.player.root.visible = true;
+    const initDir = pts[1].pos.clone().sub(pts[0].pos);
+    actor.curYaw = Math.atan2(initDir.x, initDir.z);
+    actor.hasYaw = true;
+    actor.player.root.rotation.y = actor.curYaw;
+
+    actor.beaconRing.position.set(meta.px, meta.elev + 0.17 * meta.scale, meta.pz);
+    actor.beaconRing.scale.setScalar(meta.scale);
+    actor.beaconRing.visible = true;
+
+    actor.job = {
+      slot,
+      tier: meta.tier,
+      nickname,
+      followCamera,
+      pts,
+      cumDist,
+      totalDist,
+      walkDur,
+      sitDur,
+      elapsed: 0,
+      sitStartWorld,
+      sitEndWorld: podWorld(0, 0.15, -0.31),
+      seatedYaw: Math.atan2(-meta.px, -meta.pz),
+      podScale: meta.scale,
+      beaconPos: actor.beaconRing.position.clone(),
+      accentHex,
+    };
+
+    walkingSlots.add(slot);
+    if (followCamera) {
+      cameraFollowSlot = slot;
+      opts.orbitOffset.current = { yaw: 0, pitch: 0 };
+      opts.onWalkInStatus?.({ slot, nickname, tier: meta.tier });
+    }
+  };
+
+  opts.onRegisterTriggerWalkIn?.(triggerWalkIn);
+
   // Dust motes in the light
-  const dustCount = 420;
+  const dustCount = effectiveQuality === 'ECO' ? 220 : 420;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
     dustPos[i * 3] = (Math.random() - 0.5) * 92;
@@ -1750,10 +2449,14 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   // ---------------------------------------------------------------- Static Batching + One-Time Shadow Bake
   const dynamicRoots = new Set<THREE.Object3D>([
     podFleet.root,
+    walkInGroup,
     shrine,
     jumbo,
     livePitchBall,
     dust,
+    varHoloRing,
+    refereePlayer.root,
+    ...stageDuelists.map((d) => d.root),
     ...tacticalPucks.map((p) => p.grp),
   ]);
   batchStaticMeshes(scene, dynamicRoots, disposables);
@@ -1802,9 +2505,28 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
 
   let startX = 0;
   let startY = 0;
+  const activeTouches = new Map<number, { x: number; y: number }>();
+  let prevPinchDist: number | null = null;
+  let pinchUsed = false;
+
+  const getPinchDist = () => {
+    const pts = Array.from(activeTouches.values());
+    if (pts.length < 2) return null;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  };
 
   const onDown = (e: PointerEvent) => {
     refreshRect();
+    if (e.pointerType === 'touch') {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouches.size >= 2) {
+        prevPinchDist = getPinchDist();
+        pinchUsed = true;
+        dragging = false;
+        return;
+      }
+      pinchUsed = false;
+    }
     dragging = true;
     moved = false;
     startX = e.clientX;
@@ -1814,10 +2536,33 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     dom.style.cursor = 'grabbing';
   };
   const onMove = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && activeTouches.has(e.pointerId)) {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouches.size === 2) {
+        const dist = getPinchDist();
+        if (dist !== null && prevPinchDist !== null && opts.zoomOffset) {
+          const delta = dist - prevPinchDist;
+          opts.zoomOffset.current = THREE.MathUtils.clamp(
+            opts.zoomOffset.current - delta * 0.08,
+            -12,
+            14
+          );
+        }
+        prevPinchDist = dist;
+        return;
+      }
+    }
+
     if (dragging) {
       const dx = e.clientX - prevX;
       const dy = e.clientY - prevY;
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) moved = true;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) {
+        moved = true;
+        if (cameraFollowSlot !== null) {
+          cameraFollowSlot = null;
+          opts.onWalkInStatus?.(null);
+        }
+      }
       const isTouch = e.pointerType === 'touch';
       // On touchscreens, horizontal swipe spins the 3D arena 360° while vertical swipe passes cleanly to pan-y page scroll!
       opts.orbitOffset.current.yaw -= dx * (isTouch ? 0.0058 : 0.0042);
@@ -1851,6 +2596,17 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     dom.style.cursor = picked.slot || picked.landmark ? 'pointer' : 'grab';
   };
   const onUp = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      activeTouches.delete(e.pointerId);
+      if (activeTouches.size < 2) {
+        prevPinchDist = null;
+      }
+      if (pinchUsed) {
+        if (activeTouches.size === 0) pinchUsed = false;
+        dragging = false;
+        return;
+      }
+    }
     const wasDragging = dragging;
     dragging = false;
     dom.style.cursor = hoverSlot || hoverLandmark ? 'pointer' : 'grab';
@@ -1862,18 +2618,28 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
         label: null,
       };
       if (picked.slot) {
+        if (cameraFollowSlot !== null) {
+          cameraFollowSlot = null;
+          opts.onWalkInStatus?.(null);
+        }
         const meta = podMeta.get(picked.slot);
         if (meta) {
           opts.orbitOffset.current = { yaw: 0, pitch: 0 };
           opts.onSelectPod(picked.slot, [meta.pos.x, meta.pos.y, meta.pos.z], [meta.look.x, meta.look.y, meta.look.z]);
         }
       } else if (picked.landmark) {
+        if (cameraFollowSlot !== null) {
+          cameraFollowSlot = null;
+          opts.onWalkInStatus?.(null);
+        }
         opts.orbitOffset.current = { yaw: 0, pitch: 0 };
         opts.onSelectLandmark?.(picked.landmark);
       }
     }
   };
-  const onCancel = () => {
+  const onCancel = (e?: PointerEvent) => {
+    if (e?.pointerId !== undefined) activeTouches.delete(e.pointerId);
+    if (activeTouches.size < 2) prevPinchDist = null;
     dragging = false;
     dom.style.cursor = 'grab';
   };
@@ -1883,23 +2649,46 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   window.addEventListener('pointercancel', onCancel, { passive: true });
   window.addEventListener('scroll', refreshRect, { passive: true });
 
+  const syncVideoPlayback = () => {
+    if (!opts.videoEl) return;
+    if (effectiveQuality === 'ECO' || !inViewport || document.hidden) {
+      opts.videoEl.pause();
+    } else {
+      opts.videoEl.play().catch(() => { });
+    }
+  };
+
   const io = new IntersectionObserver(
     (entries) => {
       inViewport = entries[0]?.isIntersecting ?? true;
       refreshRect();
+      syncVideoPlayback();
     },
     { threshold: 0.02 }
   );
   io.observe(container);
+  document.addEventListener('visibilitychange', syncVideoPlayback);
+
+  const onContextLost = (e: Event) => {
+    e.preventDefault();
+  };
+  const onContextRestored = () => {
+    renderer.shadowMap.needsUpdate = true;
+  };
+  dom.addEventListener('webglcontextlost', onContextLost);
+  dom.addEventListener('webglcontextrestored', onContextRestored);
 
   const onResize = () => {
     if (disposed) return;
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || 720;
+    const nextDpr = computeCappedPixelRatio(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(nextDpr);
     renderer.setSize(w, h);
     if (composer && bloom) {
+      composer.setPixelRatio(nextDpr);
       composer.setSize(w, h);
       bloom.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
     }
@@ -1912,10 +2701,14 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
   let raf = 0;
   let lastHudRedraw = 0;
   let lastDataSig = '';
+  let fpsWindowStart = 0;
+  let fpsWindowFrames = 0;
   const upAxis = new THREE.Vector3(0, 1, 0);
   const offVec = new THREE.Vector3();
   const desiredVec = new THREE.Vector3();
   const effectiveLook = new THREE.Vector3();
+  const walkPosTmp = new THREE.Vector3();
+  const walkTanTmp = new THREE.Vector3();
 
   scene.onAfterRender = (r) => {
     (window as unknown as Record<string, unknown>).__bunkerPerf = {
@@ -1936,11 +2729,134 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     const dt = Math.max(0, Math.min(timer.getDelta(), 0.05));
     const t = Math.max(0, timer.getElapsed());
 
+    // Rolling desktop FPS guard: disable offscreen post-processing automatically on low-power GPUs
+    if (composer && t > 3.0) {
+      if (fpsWindowStart === 0) fpsWindowStart = t;
+      fpsWindowFrames++;
+      if (t - fpsWindowStart >= 2.0) {
+        const avgFps = fpsWindowFrames / (t - fpsWindowStart);
+        if (avgFps < 36) {
+          composer.dispose();
+          rt?.dispose();
+          composer = null;
+          bloom = null;
+          rt = null;
+          renderer.setPixelRatio(1);
+          renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || 720);
+        }
+        fpsWindowStart = t;
+        fpsWindowFrames = 0;
+      }
+    }
+
     pitchUniforms.uTime.value = t;
     tkTex.offset.x = (t * 0.045) % 1;
     dust.rotation.y = t * 0.015;
     if (trophyCrown) {
       trophyCrown.rotation.y = t * 0.52;
+    }
+    shrineFloorHalo.rotation.y = -t * 0.42;
+    varHoloRing.rotation.y = t * 1.15;
+
+    // Lifelike seated esports animations for Stage Duelists & Auto-VAR Referee
+    poseEsportsPlayerSeated(stageDuelists[0], 0.15, t);
+    poseEsportsPlayerSeated(stageDuelists[1], 0.15, t * 0.92 + 1.7);
+    poseEsportsPlayerSeated(refereePlayer, 0, t * 0.78 + 0.9);
+
+    // Articulated Walk-Out & Sit-Down Animation Loop
+    let followActor: WalkerActor | null = null;
+    let followTargetMeta: {
+      pos: THREE.Vector3;
+      look: THREE.Vector3;
+      tier: number;
+    } | null = null;
+
+    for (const actor of walkInPool) {
+      const job = actor.job;
+      if (!job) continue;
+
+      job.elapsed += dt;
+      if (job.elapsed < job.walkDur) {
+        const u = job.elapsed / job.walkDur;
+        // Smooth ease-in / ease-out near portal and chair
+        const sU = u < 0.08 ? (u / 0.08) * 0.06 : u > 0.92 ? 1 - ((1 - u) / 0.08) * 0.06 : 0.06 + ((u - 0.08) / 0.84) * 0.88;
+        const targetDist = sU * job.totalDist;
+
+        let segIdx = 0;
+        while (segIdx < job.cumDist.length - 2 && job.cumDist[segIdx + 1] < targetDist) {
+          segIdx++;
+        }
+        const d0 = job.cumDist[segIdx];
+        const d1 = Math.max(d0 + 0.001, job.cumDist[segIdx + 1]);
+        const segT = THREE.MathUtils.clamp((targetDist - d0) / (d1 - d0), 0, 1);
+
+        const wpA = job.pts[segIdx];
+        const wpB = job.pts[segIdx + 1];
+        walkPosTmp.lerpVectors(wpA.pos, wpB.pos, segT);
+        actor.player.root.position.copy(walkPosTmp);
+        actor.player.root.scale.setScalar(THREE.MathUtils.lerp(wpA.scale, wpB.scale, segT));
+
+        walkTanTmp.subVectors(wpB.pos, wpA.pos);
+        const horizLen = Math.hypot(walkTanTmp.x, walkTanTmp.z);
+        if (horizLen > 0.005) {
+          const desiredYaw = Math.atan2(walkTanTmp.x, walkTanTmp.z);
+          let dy = desiredYaw - actor.curYaw;
+          if (dy > Math.PI) dy -= Math.PI * 2;
+          if (dy < -Math.PI) dy += Math.PI * 2;
+          actor.curYaw += dy * (1 - Math.exp(-12 * dt));
+          actor.player.root.rotation.y = actor.curYaw;
+        }
+
+        const strideAmp = THREE.MathUtils.clamp(Math.min(u * 10, (1 - u) * 10, 1), 0.2, 1);
+        poseEsportsPlayerWalk(actor.player, targetDist * 2.55, strideAmp, wpB.isStair ? 1 : 0, 0);
+
+        const bPulse = 1 + 0.08 * Math.sin(t * 6.5);
+        actor.beaconRing.scale.setScalar(job.podScale * bPulse);
+        actor.beaconMat.opacity = 0.55 + 0.35 * Math.sin(t * 6.5);
+
+        if (cameraFollowSlot === job.slot && job.followCamera) {
+          followActor = actor;
+        }
+      } else if (job.elapsed < job.walkDur + job.sitDur) {
+        const su = (job.elapsed - job.walkDur) / job.sitDur;
+        const sitBlend = su * su * (3 - 2 * su);
+
+        walkPosTmp.lerpVectors(job.sitStartWorld, job.sitEndWorld, sitBlend);
+        actor.player.root.position.copy(walkPosTmp);
+        actor.player.root.scale.setScalar(job.podScale);
+
+        let dy = job.seatedYaw - actor.curYaw;
+        if (dy > Math.PI) dy -= Math.PI * 2;
+        if (dy < -Math.PI) dy += Math.PI * 2;
+        actor.curYaw += dy * (1 - Math.exp(-10 * dt));
+        actor.player.root.rotation.y = actor.curYaw;
+
+        poseEsportsPlayerWalk(actor.player, 0, 0, 0, sitBlend);
+        actor.beaconMat.opacity = 0.75 * (1 - sitBlend);
+
+        if (cameraFollowSlot === job.slot && job.followCamera) {
+          followActor = actor;
+        }
+      } else {
+        // Complete walk-in & seamlessly hand off to zero-cost instanced seated gamer!
+        const doneSlot = job.slot;
+        const wasFollow = cameraFollowSlot === doneSlot && job.followCamera;
+        walkingSlots.delete(doneSlot);
+        actor.player.root.visible = false;
+        actor.beaconRing.visible = false;
+        actor.job = null;
+
+        if (wasFollow) {
+          cameraFollowSlot = null;
+          opts.onWalkInStatus?.(null);
+          const m = podMeta.get(doneSlot);
+          if (m) {
+            followTargetMeta = m;
+            opts.orbitOffset.current = { yaw: 0, pitch: 0 };
+            opts.onSelectPod(doneSlot, [m.pos.x, m.pos.y, m.pos.z], [m.look.x, m.look.y, m.look.z]);
+          }
+        }
+      }
     }
 
     // Animate 7v7 tactical holographic pucks & live 3D passing football on the central pitch
@@ -1982,25 +2898,41 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     const pulse = 0.75 + 0.25 * Math.sin(t * 3.2);
     const parts = opts.getParticipantBySlot();
     const selSlot = opts.getSelectedSlot();
-    podFleet.setHoverAndPulse(hoverSlot, selSlot, pulse, (slot) => parts.get(slot));
+    podFleet.setHoverAndPulse(
+      hoverSlot,
+      selSlot,
+      pulse,
+      (slot) => parts.get(slot),
+      (slot) => walkingSlots.has(slot)
+    );
 
-    // Responsive portrait aspect adaptation so smartphones frame Hall, 1v1, Trophy & Pod POV cleanly!
+    // Responsive portrait aspect adaptation + 3rd-person Broadcast Follow Camera for live player walk-in!
     const portraitK = camera.aspect < 1.08 ? THREE.MathUtils.clamp((1.08 - camera.aspect) / 0.38, 0, 1) : 0;
-    const goal = opts.getCameraGoal();
+    const goal = followTargetMeta
+      ? { pos: followTargetMeta.pos, look: followTargetMeta.look, fov: 46 }
+      : opts.getCameraGoal();
     effectiveLook.copy(goal.look);
     const { yaw, pitch: pitchOff } = opts.orbitOffset.current;
 
-    if (portraitK > 0) {
-      if (selSlot !== null) {
-        const meta = podMeta.get(selSlot);
-        if (meta) {
-          effectiveLook.lerp(meta.mobileLook, portraitK);
-          offVec.copy(goal.pos).lerp(meta.mobilePos, portraitK).sub(effectiveLook).applyAxisAngle(upAxis, yaw);
-        } else {
-          effectiveLook.y -= portraitK * 1.4;
-          offVec.copy(goal.pos).sub(goal.look).applyAxisAngle(upAxis, yaw);
-        }
-      } else if (goal.pos.z > 40) {
+    const selMeta = selSlot !== null && !followActor ? podMeta.get(selSlot) ?? null : null;
+    if (followActor && followActor.job) {
+      const wp = followActor.player.root.position;
+      const wRad = Math.max(0.1, Math.hypot(wp.x, wp.z));
+      const nx = wp.x / wRad;
+      const nz = wp.z / wRad;
+      const latX = -nz;
+      const latZ = nx;
+      const camR = Math.max(12.2, wRad - 7.4);
+      effectiveLook.set(wp.x, wp.y + 1.28, wp.z);
+      desiredVec.set(nx * camR + latX * 2.8, wp.y + 3.4, nz * camR + latZ * 2.8);
+      offVec.copy(desiredVec).sub(effectiveLook);
+    } else if (selMeta) {
+      const safeYaw = THREE.MathUtils.clamp(yaw, -1.15, 1.15);
+      const basePos = portraitK > 0 ? goal.pos.clone().lerp(selMeta.mobilePos, portraitK) : goal.pos;
+      if (portraitK > 0) effectiveLook.lerp(selMeta.mobileLook, portraitK);
+      offVec.copy(basePos).sub(effectiveLook).applyAxisAngle(upAxis, safeYaw);
+    } else if (portraitK > 0) {
+      if (goal.pos.z > 40) {
         // VAULT_MACRO ('Зал'): frame full North Tryzub Portal below top HUD + 1v1 Pitch above bottom dock!
         effectiveLook.y += portraitK * 1.6;
         effectiveLook.z -= portraitK * 6.0;
@@ -2031,7 +2963,15 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     }
 
     desiredVec.copy(effectiveLook).add(offVec);
-    desiredVec.y = THREE.MathUtils.clamp(desiredVec.y + pitchOff, 2.4, 28.5);
+    if (selMeta) {
+      desiredVec.y = THREE.MathUtils.clamp(
+        desiredVec.y + pitchOff * 0.18,
+        selMeta.elev + 0.92 * selMeta.scale,
+        selMeta.elev + 2.65 * selMeta.scale
+      );
+    } else {
+      desiredVec.y = THREE.MathUtils.clamp(desiredVec.y + pitchOff, 2.4, 28.5);
+    }
     const hd = Math.hypot(desiredVec.x, desiredVec.z);
     if (hd > 51.5) {
       const s = 51.5 / hd;
@@ -2039,26 +2979,35 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
       desiredVec.z *= s;
     }
 
-    const curR = Math.hypot(camera.position.x, camera.position.z);
-    const curA = Math.atan2(camera.position.z, camera.position.x);
-    const goalR = Math.hypot(desiredVec.x, desiredVec.z);
-    const goalA = Math.atan2(desiredVec.z, desiredVec.x);
-    let dA = goalA - curA;
-    if (dA > Math.PI) dA -= Math.PI * 2;
-    if (dA < -Math.PI) dA += Math.PI * 2;
-
     const damp = 1 - Math.exp(-9.5 * dt);
     const lookDamp = 1 - Math.exp(-10.5 * dt);
-    const nA = curA + dA * damp;
-    const nR = Math.max(12, THREE.MathUtils.lerp(curR, goalR, damp));
-    camera.position.set(
-      Math.cos(nA) * nR,
-      THREE.MathUtils.lerp(camera.position.y, desiredVec.y, damp),
-      Math.sin(nA) * nR
-    );
+    if (selMeta) {
+      camera.position.lerp(desiredVec, damp);
+    } else {
+      const curR = Math.hypot(camera.position.x, camera.position.z);
+      const curA = Math.atan2(camera.position.z, camera.position.x);
+      const goalR = Math.hypot(desiredVec.x, desiredVec.z);
+      const goalA = Math.atan2(desiredVec.z, desiredVec.x);
+      let dA = goalA - curA;
+      if (dA > Math.PI) dA -= Math.PI * 2;
+      if (dA < -Math.PI) dA += Math.PI * 2;
+
+      const nA = curA + dA * damp;
+      const nR = Math.max(12, THREE.MathUtils.lerp(curR, goalR, damp));
+      camera.position.set(
+        Math.cos(nA) * nR,
+        THREE.MathUtils.lerp(camera.position.y, desiredVec.y, damp),
+        Math.sin(nA) * nR
+      );
+    }
     currentLook.lerp(effectiveLook, lookDamp);
     camera.lookAt(currentLook);
-    const targetFov = goal.fov + portraitK * (selSlot !== null ? 16 : 22);
+    const zoomDelta = opts.zoomOffset ? opts.zoomOffset.current : 0;
+    const targetFov = THREE.MathUtils.clamp(
+      goal.fov + portraitK * (selSlot !== null ? 16 : 22) + zoomDelta,
+      28,
+      82
+    );
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, damp);
       camera.updateProjectionMatrix();
@@ -2076,6 +3025,9 @@ export function createBunkerScene(opts: BunkerSceneOptions): () => void {
     disposed = true;
     cancelAnimationFrame(raf);
     io.disconnect();
+    document.removeEventListener('visibilitychange', syncVideoPlayback);
+    dom.removeEventListener('webglcontextlost', onContextLost);
+    dom.removeEventListener('webglcontextrestored', onContextRestored);
     dom.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);

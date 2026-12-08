@@ -22,6 +22,7 @@ import {
   ZSU_MONOBANK_CARD,
   ZSU_MONOBANK_JAR_URL,
 } from '@/lib/constants';
+import { listTournaments } from '@/lib/tournament-engine';
 import { HoloCard } from '@/components/HoloCard';
 import { RulesActionButtons } from '@/components/RulesActionButtons';
 import { MonoPrizeJarSvg, UaFlag } from '@/components/UaFlag';
@@ -29,6 +30,12 @@ import { MonoPrizeJarSvg, UaFlag } from '@/components/UaFlag';
 export const dynamic = 'force-dynamic';
 
 export default function RulesAndCompliancePage() {
+  const tournaments = listTournaments();
+  const openCup =
+    tournaments.find((t) => t.status === 'REGISTRATION' && t.cupType === 'MONTHLY') ??
+    tournaments.find((t) => t.status === 'REGISTRATION') ??
+    tournaments[0] ??
+    null;
   return (
     <div className="max-w-[1520px] mx-auto px-4 sm:px-8 lg:px-12 pt-8 sm:pt-10 space-y-10 pb-12">
       {/* 1. CLEAN HEADER + CHARITY JAR */}
@@ -60,10 +67,10 @@ export default function RulesAndCompliancePage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <Link
-              href="/tournaments/november-cup-2026"
+              href={openCup ? `/tournaments/${openCup.slug}` : '/tournaments'}
               className="px-6 py-3 rounded-full text-xs sm:text-sm font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#040814] hover:brightness-110 transition-all inline-flex items-center gap-2"
             >
-              <span>Подати заявку на Турнір #2</span>
+              <span>Подати заявку на турнір 1v1</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <RulesActionButtons />

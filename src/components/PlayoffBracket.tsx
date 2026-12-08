@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -370,6 +370,32 @@ export function PlayoffBracket({
   const finalMatch = playoffMatches.find((m) => m.playoffRound === 'FINAL');
   const thirdMatch = playoffMatches.find((m) => m.playoffRound === 'THIRD');
 
+  const availableRoundTabs = useMemo(() => {
+    const tabs: Array<{ key: 'R16' | 'QF' | 'SF' | 'FINAL' | 'ALL'; label: string }> = [];
+    if (r16.length > 0) tabs.push({ key: 'R16', label: '1/8 Фіналу' });
+    if (qf.length > 0) tabs.push({ key: 'QF', label: '1/4 Фіналу' });
+    if (sf.length > 0) tabs.push({ key: 'SF', label: '1/2 Фіналу' });
+    tabs.push({ key: 'FINAL', label: 'Фінал' });
+    tabs.push({ key: 'ALL', label: 'Усі раунди' });
+    return tabs;
+  }, [r16.length, qf.length, sf.length]);
+
+  const defaultMobileRound = useMemo<'R16' | 'QF' | 'SF' | 'FINAL'>(() => {
+    const hasActive = (list: Match[]) =>
+      list.some((m) => m.status !== 'COMPLETED' && m.player1 && m.player2);
+    if (hasActive(r16)) return 'R16';
+    if (hasActive(qf)) return 'QF';
+    if (hasActive(sf)) return 'SF';
+    return 'FINAL';
+  }, [r16, qf, sf]);
+
+  const [mobileRound, setMobileRound] = useState<'R16' | 'QF' | 'SF' | 'FINAL' | 'ALL'>(
+    defaultMobileRound
+  );
+
+  const showCol = (key: 'R16' | 'QF' | 'SF' | 'FINAL') =>
+    mobileRound === 'ALL' || mobileRound === key ? '' : 'hidden lg:flex';
+
   const colsCount =
     (r16.length > 0 ? 1 : 0) +
     (qf.length > 0 ? 1 : 0) +
@@ -386,9 +412,30 @@ export function PlayoffBracket({
           : 'grid-cols-1 max-w-xl mx-auto';
 
   return (
-    <div className={`grid ${gridClass} gap-6 items-stretch`}>
+    <div className="space-y-4">
+      {/* Mobile/Tablet Round Switcher (<1024px) */}
+      {colsCount > 1 && (
+        <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-full bg-[#060913] border border-white/10">
+          {availableRoundTabs.map((rt) => (
+            <button
+              key={rt.key}
+              type="button"
+              onClick={() => setMobileRound(rt.key)}
+              className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-extrabold transition ${
+                mobileRound === rt.key
+                  ? 'bg-gradient-to-r from-[#FDE68A] to-[#F5C451] text-[#040814]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {rt.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className={`grid ${gridClass} gap-6 items-stretch`}>
       {r16.length > 0 && (
-        <div className="flex flex-col justify-between gap-4">
+        <div className={`flex flex-col justify-between gap-4 ${showCol('R16')}`}>
           <div className="px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-center">
             <span className="font-display text-xs font-extrabold uppercase tracking-wider text-slate-200">
               1/8 Фіналу
@@ -410,7 +457,7 @@ export function PlayoffBracket({
       )}
 
       {qf.length > 0 && (
-        <div className="flex flex-col justify-between gap-4">
+        <div className={`flex flex-col justify-between gap-4 ${showCol('QF')}`}>
           <div className="px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-center">
             <span className="font-display text-xs font-extrabold uppercase tracking-wider text-slate-200">
               1/4 Фіналу
@@ -432,7 +479,7 @@ export function PlayoffBracket({
       )}
 
       {sf.length > 0 && (
-        <div className="flex flex-col justify-between gap-4">
+        <div className={`flex flex-col justify-between gap-4 ${showCol('SF')}`}>
           <div className="px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-center">
             <span className="font-display text-xs font-extrabold uppercase tracking-wider text-sky-200">
               1/2 Фіналу • Півфінали
@@ -453,7 +500,7 @@ export function PlayoffBracket({
         </div>
       )}
 
-      <div className="flex flex-col justify-between gap-4">
+      <div className={`flex flex-col justify-between gap-4 ${showCol('FINAL')}`}>
         <div className="px-4 py-2.5 rounded-xl bg-amber-400/10 border border-amber-400/30 text-center">
           <span className="font-display text-xs font-extrabold uppercase tracking-wider text-gold inline-flex items-center justify-center gap-1.5">
             <Trophy className="w-3.5 h-3.5" />
@@ -483,6 +530,7 @@ export function PlayoffBracket({
             />
           )}
         </div>
+      </div>
       </div>
     </div>
   );

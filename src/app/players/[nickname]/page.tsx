@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { getCurrentUser } from '@/lib/session';
 import {
+  computeHeadToHead,
   getPlayerProfileByNicknameOrId,
   listTournaments,
 } from '@/lib/tournament-engine';
@@ -23,6 +24,7 @@ import { getEloDivision, getPlayerPortraitUrl } from '@/lib/visual-assets';
 import { ClubCrest, getSmartInitials } from '@/components/ClubCrest';
 import { NfcIcon, TacticalPitchArt } from '@/components/FintechArt';
 import { HoloCard } from '@/components/HoloCard';
+import { PlayerMatchHistoryClient } from '@/components/PlayerMatchHistoryClient';
 import { PlayerPassportActions } from '@/components/PlayerPassportActions';
 import { MonoCardChip, UaFlag } from '@/components/UaFlag';
 
@@ -49,11 +51,16 @@ export default async function PlayerProfilePage({
     matches,
   } = profile;
 
+  const allTournaments = listTournaments();
+  const activeOpenCup =
+    allTournaments.find((t) => t.status === 'REGISTRATION' && t.cupType === 'MONTHLY') ??
+    allTournaments.find((t) => t.status === 'REGISTRATION') ??
+    allTournaments[0] ??
+    null;
+
   const openTournaments =
     participations.length === 0
-      ? listTournaments()
-          .filter((t) => t.status === 'REGISTRATION')
-          .slice(0, 2)
+      ? allTournaments.filter((t) => t.status === 'REGISTRATION').slice(0, 2)
       : [];
 
   const totalMatches = Math.max(1, player.wins + player.draws + player.losses);
@@ -73,9 +80,31 @@ export default async function PlayerProfilePage({
   const ctlStat = Math.min(96, proOvr + (player.wins > 5 ? 1 : 0));
   const defStat = Math.min(95, Math.max(83, proOvr - 1 + (gd > 5 ? 2 : 0)));
 
-  const inTop32 = nationalRank <= 32;
+  const inTop16 = nationalRank <= 16;
   const eloDiv = getEloDivision(player.eloRating);
   const resolvedPortraitSrc = getPlayerPortraitUrl(player);
+  const h2hWithViewer =
+    currentUser && currentUser.id !== player.id
+      ? computeHeadToHead(currentUser.id, player.id)
+      : null;
+
+  const recentForm = matches
+    .filter((m) => m.status === 'COMPLETED' && m.score1 !== null && m.score2 !== null)
+    .slice(0, 5)
+    .map((m) => {
+      const isP1 = m.player1Id === player.id;
+      const myS = isP1 ? Number(m.score1) : Number(m.score2);
+      const oppS = isP1 ? Number(m.score2) : Number(m.score1);
+      const myP = isP1 ? m.penalties1 : m.penalties2;
+      const oppP = isP1 ? m.penalties2 : m.penalties1;
+      if (myS > oppS || (myS === oppS && myP !== null && oppP !== null && myP > oppP)) {
+        return 'В' as const;
+      }
+      if (myS < oppS || (myS === oppS && myP !== null && oppP !== null && myP < oppP)) {
+        return 'П' as const;
+      }
+      return 'Н' as const;
+    });
 
   const cardVariant =
     nationalRank === 1 ? 'gold' : nationalRank <= 3 ? 'diia' : 'mint';
@@ -334,9 +363,9 @@ export default async function PlayerProfilePage({
                 <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/35 text-[0.65rem] font-extrabold text-gold">
                   Путівка чемпіона ✓
                 </span>
-              ) : inTop32 ? (
+              ) : inTop16 ? (
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-400/30 text-[0.65rem] font-extrabold text-pitch">
-                  Прохідна зона
+                  Прохідна зона ТОП-16
                 </span>
               ) : (
                 <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/15 text-[0.65rem] font-bold text-slate-300">
@@ -348,13 +377,13 @@ export default async function PlayerProfilePage({
             <p className="text-xs text-slate-300 leading-relaxed">
               {player.qualifiedAnnual
                 ? `${player.nickname} виграв Благодійний Кубок і вже гарантував собі пряме місце у Кошику #1 Гранд-Фіналу Сезону на підтримку ЗСУ.`
-                : inTop32
-                  ? `${player.nickname} входить у прохідну зону рейтингу (#${nationalRank} місце) на підсумковий Гранд-Фінал Сезону за головну нагороду від воїнів ЗСУ.`
-                  : `Здобувайте очки у благодійних турнірах 1v1, щоб піднятися у прохідну зону рейтингу сезону.`}
+                : inTop16
+                  ? `${player.nickname} входить у прохідну зону ТОП-16 (#${nationalRank} місце) на підсумковий Гранд-Фінал Сезону за головну нагороду від воїнів ЗСУ.`
+                  : `Здобувайте очки у благодійних турнірах 1v1, щоб піднятися у ТОП-16 рейтингу сезону.`}
             </p>
 
             <Link
-              href="/tournaments/november-cup-2026"
+              href={activeOpenCup ? `/tournaments/${activeOpenCup.slug}` : '/tournaments'}
               className="w-full py-3 px-4 rounded-full bg-white/[0.08] hover:bg-white hover:text-[#09090B] text-xs font-extrabold text-white inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <span>Перейти до Благодійного Турніру</span>
@@ -422,19 +451,88 @@ export default async function PlayerProfilePage({
             </div>
           </section>
 
-          {/* AI Auto-VAR Match Telemetry Strip */}
+          {/* Personal H2H Comparison vs Current Logged-in Player */}
+          {h2hWithViewer && currentUser && (
+            <section className="glass-panel rounded-[28px] p-5 sm:p-6 border border-amber-400/30 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-amber-300 uppercase tracking-wider inline-flex items-center gap-1.5">
+                  <Swords className="w-4 h-4" />
+                  <span>
+                    Порівняння 1v1: {currentUser.nickname} vs {player.nickname}
+                  </span>
+                </span>
+                <span className="font-mono text-xs font-bold text-white">
+                  Шанс за ELO: {h2hWithViewer.p1WinProbPct}% vs{' '}
+                  {h2hWithViewer.p2WinProbPct}%
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center font-mono">
+                <div className="p-3 rounded-2xl bg-black/40 border border-white/10">
+                  <div className="text-[10px] text-slate-400">Очні дуелі</div>
+                  <div className="text-sm font-black text-white mt-0.5">
+                    {h2hWithViewer.p1Wins}В – {h2hWithViewer.draws}Н –{' '}
+                    {h2hWithViewer.p2Wins}П
+                  </div>
+                </div>
+                <div className="p-3 rounded-2xl bg-black/40 border border-white/10">
+                  <div className="text-[10px] text-slate-400">Різниця ELO</div>
+                  <div className="text-sm font-black text-amber-300 mt-0.5">
+                    {currentUser.eloRating} vs {player.eloRating}
+                  </div>
+                </div>
+                <div className="p-3 rounded-2xl bg-black/40 border border-white/10">
+                  <div className="text-[10px] text-slate-400">xG / матч</div>
+                  <div className="text-sm font-black text-emerald-300 mt-0.5">
+                    {currentUser.avgXg.toFixed(1)} vs {player.avgXg.toFixed(1)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-2xl bg-black/40 border border-white/10">
+                  <div className="text-[10px] text-slate-400">Паси %</div>
+                  <div className="text-sm font-black text-sky-300 mt-0.5">
+                    {Math.round(currentUser.avgPassAcc)}% vs{' '}
+                    {Math.round(player.avgPassAcc)}%
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* AI Auto-VAR Match Telemetry Strip + Recent Form */}
           <section className="glass-panel rounded-[28px] p-5 sm:p-6 border border-emerald-400/25 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
                 <Sparkles className="w-4 h-4" />
                 <span>AI Auto-VAR Телеметрія Гравця & Дивізіон ELO</span>
               </span>
-              <span
-                style={{ color: eloDiv.color }}
-                className="font-mono text-xs font-black uppercase"
-              >
-                {eloDiv.label} • ELO {player.eloRating}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {recentForm.length > 0 && (
+                  <div className="inline-flex items-center gap-1">
+                    <span className="text-[10px] font-mono text-slate-400 mr-1">
+                      Форма:
+                    </span>
+                    {recentForm.map((f, i) => (
+                      <span
+                        key={i}
+                        className={`w-5 h-5 rounded-md font-mono text-[10px] font-black flex items-center justify-center ${
+                          f === 'В'
+                            ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/40'
+                            : f === 'П'
+                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                              : 'bg-white/10 text-slate-200 border border-white/15'
+                        }`}
+                      >
+                        {f}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <span
+                  style={{ color: eloDiv.color }}
+                  className="font-mono text-xs font-black uppercase"
+                >
+                  {eloDiv.label} • ELO {player.eloRating}
+                </span>
+              </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="rounded-2xl bg-black/40 border border-white/10 p-3.5">
@@ -471,6 +569,52 @@ export default async function PlayerProfilePage({
               </div>
             </div>
           </section>
+
+          {/* Personal H2H Comparison vs Current Logged-in Player */}
+          {h2hWithViewer && currentUser && (
+            <section className="glass-panel rounded-[28px] p-5 sm:p-6 border border-amber-400/30 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-amber-300 uppercase tracking-wider inline-flex items-center gap-1.5">
+                  <Swords className="w-4 h-4" />
+                  <span>
+                    Порівняння 1v1: {currentUser.nickname} vs {player.nickname}
+                  </span>
+                </span>
+                <span className="font-mono text-xs font-bold text-white">
+                  Шанс за ELO: {h2hWithViewer.p1WinProbPct}% vs{' '}
+                  {h2hWithViewer.p2WinProbPct}%
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center font-mono">
+                <div className="p-3 rounded-2xl bg-black/40 border border-white/10">
+                  <div className="text-[10px] text-slate-400">Очні дуелі</div>
+                  <div className="text-sm font-black text-white mt-0.5">
+                    {h2hWithViewer.p1Wins}В – {h2hWithViewer.draws}Н –{' '}
+                    {h2hWithViewer.p2Wins}П
+                  </div>
+                </div>
+                <div className="p-3 rounded-2xl bg-black/40 border border-white/10">
+                  <div className="text-[10px] text-slate-400">Різниця ELO</div>
+                  <div className="text-sm font-black text-amber-300 mt-0.5">
+                    {currentUser.eloRating} vs {player.eloRating}
+                  </div>
+                </div>
+                <div className="p-3 rounded-2xl bg-black/40 border border-white/10">
+                  <div className="text-[10px] text-slate-400">xG / матч</div>
+                  <div className="text-sm font-black text-emerald-300 mt-0.5">
+                    {currentUser.avgXg.toFixed(1)} vs {player.avgXg.toFixed(1)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-2xl bg-black/40 border border-white/10">
+                  <div className="text-[10px] text-slate-400">Паси %</div>
+                  <div className="text-sm font-black text-sky-300 mt-0.5">
+                    {Math.round(currentUser.avgPassAcc)}% vs{' '}
+                    {Math.round(player.avgPassAcc)}%
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
 
           {/* 2. Tournament Participations & Drafted Clubs (With Smart Onboarding when 0) */}
           <section className="glass-panel rounded-[30px] p-6 sm:p-7 space-y-5">
@@ -633,158 +777,11 @@ export default async function PlayerProfilePage({
               </div>
             </div>
 
-            {matches.length === 0 ? (
-              <div className="p-6 rounded-[24px] bg-[#10121A]/65 border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="text-xs text-slate-300">
-                  Офіційні матчі з&apos;являться тут одразу після жеребкування
-                  груп обраного турніру.
-                </div>
-                <Link
-                  href="/tournaments"
-                  className="px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white hover:text-[#09090B] text-xs font-extrabold text-white shrink-0 transition-colors"
-                >
-                  Переглянути календар →
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {matches.map((m) => {
-                  const isP1 = m.player1Id === player.id;
-                  const myScore = isP1 ? m.score1 : m.score2;
-                  const oppScore = isP1 ? m.score2 : m.score1;
-                  const myPen = isP1 ? m.penalties1 : m.penalties2;
-                  const oppPen = isP1 ? m.penalties2 : m.penalties1;
-                  const myClub = isP1 ? m.player1?.club : m.player2?.club;
-                  const opponent = isP1 ? m.player2 : m.player1;
-
-                  let outcome: 'WIN' | 'DRAW' | 'LOSS' | 'SCHEDULED' =
-                    'SCHEDULED';
-                  if (
-                    m.status === 'COMPLETED' &&
-                    myScore !== null &&
-                    oppScore !== null
-                  ) {
-                    if (myScore > oppScore) outcome = 'WIN';
-                    else if (myScore < oppScore) outcome = 'LOSS';
-                    else if (myPen !== null && oppPen !== null) {
-                      outcome = myPen > oppPen ? 'WIN' : 'LOSS';
-                    } else {
-                      outcome = 'DRAW';
-                    }
-                  }
-
-                  const stageBadge =
-                    m.stage === 'GROUP'
-                      ? `Група ${m.groupName} • Тур ${m.roundNumber}`
-                      : m.playoffRound === 'FINAL'
-                        ? 'Гранд-Фінал'
-                        : m.playoffRound === 'THIRD'
-                          ? 'Матч за 3-тє місце'
-                          : m.playoffRound === 'SF'
-                            ? '1/2 фіналу'
-                            : m.playoffRound === 'QF'
-                              ? '1/4 фіналу'
-                              : '1/8 фіналу';
-
-                  return (
-                    <div
-                      key={m.id}
-                      className="p-4 rounded-[22px] bg-[#10121A]/70 hover:bg-[#141824]/85 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[0.62rem] font-mono font-extrabold shrink-0 ${
-                            outcome === 'WIN'
-                              ? 'bg-emerald-400/15 text-pitch border border-emerald-400/30'
-                              : outcome === 'LOSS'
-                                ? 'bg-[#FF5C39]/15 text-[#FF7A5C] border border-[#FF5C39]/30'
-                                : outcome === 'DRAW'
-                                  ? 'bg-white/10 text-slate-200 border border-white/15'
-                                  : 'bg-amber-400/15 text-gold border border-amber-400/30'
-                          }`}
-                        >
-                          {outcome === 'WIN'
-                            ? 'ПЕРЕМОГА'
-                            : outcome === 'LOSS'
-                              ? 'ПОРАЗКА'
-                              : outcome === 'DRAW'
-                                ? 'НІЧИЯ'
-                                : m.status === 'DISPUTED'
-                                  ? 'VAR СПІР'
-                                  : 'ОЧІКУЄТЬСЯ'}
-                        </span>
-
-                        <div className="min-w-0">
-                          <div className="text-[0.68rem] text-slate-400 truncate">
-                            <Link
-                              href={`/tournaments/${m.tournamentSlug}`}
-                              className="hover:text-white transition-colors"
-                            >
-                              {m.tournamentTitle}
-                            </Link>{' '}
-                            • <span className="text-slate-300">{stageBadge}</span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 mt-1">
-                            <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-white">
-                              <ClubCrest
-                                club={myClub}
-                                nickname={player.nickname}
-                                badge={player.badge}
-                                avatarUrl={player.avatarUrl}
-                                size="sm"
-                              />
-                              <span>{player.nickname}</span>
-                            </span>
-
-                            <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/15 font-mono text-xs font-extrabold text-white tabular-nums">
-                              {myScore ?? '—'} : {oppScore ?? '—'}
-                              {myPen !== null && oppPen !== null
-                                ? ` (${myPen}:${oppPen} пен.)`
-                                : ''}
-                            </span>
-
-                            {opponent ? (
-                              <Link
-                                href={`/players/${encodeURIComponent(opponent.nickname)}`}
-                                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-200 hover:text-pitch transition-colors"
-                              >
-                                <ClubCrest
-                                  club={opponent.club}
-                                  nickname={opponent.nickname}
-                                  badge={opponent.badge}
-                                  size="sm"
-                                />
-                                <span>{opponent.nickname}</span>
-                              </Link>
-                            ) : (
-                              <span className="text-xs text-slate-500">
-                                Очікується суперник
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-end gap-2 shrink-0">
-                        {m.status === 'COMPLETED' && (
-                          <span className="text-[0.65rem] font-mono text-slate-400 inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-pitch" />
-                            <span>Верифіковано</span>
-                          </span>
-                        )}
-                        <Link
-                          href={`/tournaments/${m.tournamentSlug}?match=${m.id}`}
-                          className="px-3.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white hover:text-[#09090B] text-xs font-bold text-white transition-colors"
-                        >
-                          Матч-центр →
-                        </Link>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <PlayerMatchHistoryClient
+              matches={matches}
+              player={player}
+              currentUser={currentUser}
+            />
           </section>
         </div>
       </div>

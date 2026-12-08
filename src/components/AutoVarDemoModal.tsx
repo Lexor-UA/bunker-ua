@@ -206,22 +206,22 @@ export function AutoVarDemoModal({ open, onClose }: AutoVarDemoModalProps) {
       }
       const s = data.scan || {};
       setCustomResult({
-        goals1: Number(s.p1Goals ?? 2),
-        goals2: Number(s.p2Goals ?? 1),
-        pen1: s.p1Penalties ?? null,
-        pen2: s.p2Penalties ?? null,
-        xg1: Number(s.p1Xg ?? 2.3),
-        xg2: Number(s.p2Xg ?? 1.4),
-        shots1: Number(s.p1Shots ?? 10),
-        shots2: Number(s.p2Shots ?? 7),
-        poss1: Number(s.p1Possession ?? 53),
-        poss2: Number(s.p2Possession ?? 47),
-        pass1: Number(s.p1PassAcc ?? 88),
+        goals1: Number(s.score1 ?? s.p1Goals ?? 0),
+        goals2: Number(s.score2 ?? s.p2Goals ?? 0),
+        pen1: s.penalties1 ?? s.p1Penalties ?? null,
+        pen2: s.penalties2 ?? s.p2Penalties ?? null,
+        xg1: Number(s.p1Xg ?? 0),
+        xg2: Number(s.p2Xg ?? 0),
+        shots1: Number(s.p1Shots ?? 0),
+        shots2: Number(s.p2Shots ?? 0),
+        poss1: Number(s.p1Possession ?? 50),
+        poss2: Number(s.p2Possession ?? 50),
+        pass1: Number(s.p1PassAcc ?? 85),
         pass2: Number(s.p2PassAcc ?? 85),
         confidence: Number(s.confidence ?? 0.95),
         sha256: String(data.sha256 || ''),
         verdictTitle:
-          s.notes || 'Телеметрія успішно витягнута Gemini Vision OCR',
+          s.summaryUk || s.notes || 'Телеметрія успішно витягнута Gemini Vision OCR',
         verdictDesc:
           'Анти-чіт SHA-256 згенеровано в реальному часі. У турнірному матчі дані одразу заповнюють форму рахунку й оновлюють xG/ELO.',
       });

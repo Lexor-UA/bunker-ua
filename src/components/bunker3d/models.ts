@@ -56,43 +56,44 @@ function rand(seed: { v: number }) {
 }
 
 export function createConcreteTexture(kind: 'floor' | 'wall'): THREE.CanvasTexture {
-  const size = 1024;
+  const size = 512;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
   const seed = { v: kind === 'floor' ? 1337 : 4242 };
 
-  ctx.fillStyle = kind === 'floor' ? '#2c323d' : '#262b34';
+  ctx.fillStyle = kind === 'floor' ? '#1e2430' : '#242934';
   ctx.fillRect(0, 0, size, size);
 
-  // Large cloudy blotches (cement variation)
-  for (let i = 0; i < 70; i++) {
+  // Large cloudy blotches (architectural epoxy / poured concrete variation)
+  for (let i = 0; i < 45; i++) {
     const x = rand(seed) * size;
     const y = rand(seed) * size;
-    const r = 60 + rand(seed) * 220;
+    const r = 30 + rand(seed) * 110;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     const light = rand(seed) > 0.5;
-    g.addColorStop(0, light ? 'rgba(120,130,145,0.10)' : 'rgba(0,0,0,0.14)');
+    g.addColorStop(0, light ? 'rgba(95,112,140,0.09)' : 'rgba(4,7,14,0.18)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
 
-  // Subtle fine aggregate micro-grain (kept gentle to prevent specular pixel-block noise)
-  for (let i = 0; i < 6500; i++) {
+  // Subtle fine aggregate / brushed micro-grain (zero blocky pixel noise)
+  for (let i = 0; i < 2400; i++) {
     const x = rand(seed) * size;
     const y = rand(seed) * size;
-    const a = rand(seed) * 0.045;
-    ctx.fillStyle = rand(seed) > 0.5 ? `rgba(200,205,215,${a})` : `rgba(0,0,0,${a * 1.15})`;
-    ctx.fillRect(x, y, 2.2, 2.2);
+    const a = rand(seed) * 0.04;
+    ctx.fillStyle = rand(seed) > 0.5 ? `rgba(195,210,235,${a})` : `rgba(0,0,0,${a * 1.2})`;
+    ctx.fillRect(x, y, 1.4, 1.4);
   }
 
   if (kind === 'floor') {
-    // Polished slab saw-cut joints
-    ctx.strokeStyle = 'rgba(5,7,10,0.85)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i <= size; i += 512) {
+    // High-precision broadcast studio floor plates + beveled expansion joints & recessed anchor rivets
+    const step = 128;
+    ctx.strokeStyle = 'rgba(4,6,11,0.9)';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i <= size; i += step * 2) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
       ctx.lineTo(i, size);
@@ -102,44 +103,76 @@ export function createConcreteTexture(kind: 'floor' | 'wall'): THREE.CanvasTextu
       ctx.lineTo(size, i);
       ctx.stroke();
     }
+    ctx.strokeStyle = 'rgba(110,130,165,0.14)';
+    ctx.lineWidth = 1;
+    for (let i = step; i < size; i += step * 2) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(size, i);
+      ctx.stroke();
+    }
+    // Corner flush titanium deck bolts
+    for (let y = 0; y < size; y += step) {
+      for (let x = 0; x < size; x += step) {
+        for (const [ox, oy] of [
+          [8, 8],
+          [step - 8, 8],
+          [8, step - 8],
+          [step - 8, step - 8],
+        ] as const) {
+          ctx.fillStyle = 'rgba(6,9,16,0.75)';
+          ctx.beginPath();
+          ctx.arc(x + ox, y + oy, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(165,185,215,0.22)';
+          ctx.beginPath();
+          ctx.arc(x + ox - 0.5, y + oy - 0.5, 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
   } else {
     // Board-formed concrete panels with tie holes (classic bunker look)
     ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 2;
-    for (let y = 0; y <= size; y += 256) {
+    ctx.lineWidth = 1.5;
+    for (let y = 0; y <= size; y += 128) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(size, y);
       ctx.stroke();
     }
-    for (let x = 0; x <= size; x += 512) {
+    for (let x = 0; x <= size; x += 256) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, size);
       ctx.stroke();
     }
-    for (let y = 64; y < size; y += 128) {
-      for (let x = 128; x < size; x += 256) {
+    for (let y = 32; y < size; y += 64) {
+      for (let x = 64; x < size; x += 128) {
         ctx.fillStyle = 'rgba(0,0,0,0.65)';
         ctx.beginPath();
-        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.arc(x, y, 3.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = 'rgba(160,170,185,0.18)';
         ctx.beginPath();
-        ctx.arc(x - 1.5, y - 1.5, 2.5, 0, Math.PI * 2);
+        ctx.arc(x - 0.8, y - 0.8, 1.4, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     // Vertical water streaks
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 48; i++) {
       const x = rand(seed) * size;
-      const len = 80 + rand(seed) * 400;
+      const len = 40 + rand(seed) * 200;
       const y = rand(seed) * size;
       const g = ctx.createLinearGradient(x, y, x, y + len);
       g.addColorStop(0, 'rgba(0,0,0,0.12)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
-      ctx.fillRect(x, y, 2 + rand(seed) * 3, len);
+      ctx.fillRect(x, y, 1.4 + rand(seed) * 1.6, len);
     }
   }
 
@@ -149,7 +182,69 @@ export function createConcreteTexture(kind: 'floor' | 'wall'): THREE.CanvasTextu
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export function createFloorRoughnessTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const seed = { v: 7331 };
+
+  // Semi-gloss dark epoxy centers (low value = glossy studio floor reflections)
+  ctx.fillStyle = '#484848';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 32; i++) {
+    const x = rand(seed) * size;
+    const y = rand(seed) * size;
+    const r = 20 + rand(seed) * 70;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const rough = rand(seed) > 0.5;
+    g.addColorStop(0, rough ? 'rgba(145,145,145,0.22)' : 'rgba(28,28,28,0.24)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Matte brushed plate expansion seams
+  ctx.strokeStyle = '#c8c8c8';
+  ctx.lineWidth = 2.2;
+  for (let i = 0; i <= size; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+export function createSoftShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
+  g.addColorStop(0.5, 'rgba(0, 0, 0, 0.28)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
   return tex;
 }
 
@@ -403,7 +498,7 @@ export function batchStaticMeshes(
     const src = m.geometry;
     if (!src || !src.attributes.position) return;
 
-    const g = src.index ? src.toNonIndexed() : src.clone();
+    const g = src.clone();
     if (!g.attributes.normal) {
       g.computeVertexNormals();
     }
@@ -439,7 +534,13 @@ export function batchStaticMeshes(
       b.geos.forEach((g) => g.dispose());
       return;
     }
-    const merged = mergeGeometries(b.geos, false);
+    // Preserve indexed vertex buffers whenever every geometry in the bucket is indexed (cuts VBO RAM 3x-6x!)
+    const allIndexed = b.geos.every((geo) => geo.index !== null);
+    const mergeInputs = allIndexed
+      ? b.geos
+      : b.geos.map((geo) => (geo.index ? geo.toNonIndexed() : geo));
+    const merged = mergeGeometries(mergeInputs, false);
+    mergeInputs.forEach((g) => g.dispose());
     b.geos.forEach((g) => g.dispose());
     if (!merged) return;
     disposables.push(merged);
@@ -1765,8 +1866,415 @@ export function buildTrophy(
 }
 
 // ---------------------------------------------------------------------------
+// Sculpted Esports Pro Gamer (Seated Fleet Instance + Articulated Walk-In Rig)
+// ---------------------------------------------------------------------------
+
+export interface ArticulatedEsportsPlayer {
+  root: THREE.Group;
+  hips: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  leftArm: THREE.Group;
+  leftForearm: THREE.Group;
+  rightArm: THREE.Group;
+  rightForearm: THREE.Group;
+  leftLeg: THREE.Group;
+  leftShin: THREE.Group;
+  rightLeg: THREE.Group;
+  rightShin: THREE.Group;
+  controllerGroup: THREE.Group;
+  contactShadow: THREE.Mesh;
+  accentMat: THREE.MeshStandardMaterial;
+  ledMat: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
+let sharedPlayerHoodieMat: THREE.MeshStandardMaterial | null = null;
+let sharedPlayerPantsMat: THREE.MeshStandardMaterial | null = null;
+let sharedPlayerSkinMat: THREE.MeshStandardMaterial | null = null;
+let sharedSoftShadowTex: THREE.CanvasTexture | null = null;
+
+function getSharedPlayerMaterials() {
+  if (!sharedPlayerHoodieMat) {
+    sharedPlayerHoodieMat = new THREE.MeshStandardMaterial({
+      color: '#1b2232',
+      roughness: 0.72,
+      metalness: 0.06,
+    });
+  }
+  if (!sharedPlayerPantsMat) {
+    sharedPlayerPantsMat = new THREE.MeshStandardMaterial({
+      color: '#0e121a',
+      roughness: 0.84,
+      metalness: 0.04,
+    });
+  }
+  if (!sharedPlayerSkinMat) {
+    sharedPlayerSkinMat = new THREE.MeshStandardMaterial({
+      color: '#dfa985',
+      roughness: 0.62,
+      metalness: 0.02,
+    });
+  }
+  if (!sharedSoftShadowTex) {
+    sharedSoftShadowTex = createSoftShadowTexture();
+  }
+  return {
+    hoodieMat: sharedPlayerHoodieMat,
+    pantsMat: sharedPlayerPantsMat,
+    skinMat: sharedPlayerSkinMat,
+    shadowTex: sharedSoftShadowTex,
+  };
+}
+
+export function buildArticulatedEsportsPlayer(
+  mats: BunkerMaterials,
+  opts: { accentHex: string; ledHex: string; withShadow?: boolean }
+): ArticulatedEsportsPlayer {
+  const shared = getSharedPlayerMaterials();
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: opts.accentHex,
+    roughness: 0.44,
+    metalness: 0.12,
+  });
+  const ledMat = ledMaterial(opts.ledHex, 1.85);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: shared.shadowTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.85,
+  });
+
+  const root = new THREE.Group();
+
+  const contactShadow = new THREE.Mesh(
+    cached('plShadowDisc', () => new THREE.PlaneGeometry(0.95, 0.95)),
+    shadowMat
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.015;
+  contactShadow.visible = opts.withShadow !== false;
+  root.add(contactShadow);
+
+  const hips = new THREE.Group();
+  hips.position.set(0, 0.88, 0);
+  root.add(hips);
+
+  const pelvis = new THREE.Mesh(
+    cached('plPelvis', () => rbox(0.32, 0.14, 0.21, 0.055, 2)),
+    shared.pantsMat
+  );
+  pelvis.position.set(0, -0.02, 0);
+  hips.add(pelvis);
+
+  // Torso + Athletic Cyber-Hoodie + Team Stripes
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.03, 0);
+  hips.add(torso);
+
+  const chest = new THREE.Mesh(
+    cached('plChest', () => rbox(0.37, 0.43, 0.22, 0.075, 2)),
+    shared.hoodieMat
+  );
+  chest.position.set(0, 0.23, 0);
+  torso.add(chest);
+
+  // Hood collar + rear folded hood
+  const collar = new THREE.Mesh(
+    cached('plCollar', () => new THREE.TorusGeometry(0.115, 0.038, 8, 20)),
+    shared.hoodieMat
+  );
+  collar.rotation.x = Math.PI / 2 + 0.18;
+  collar.position.set(0, 0.435, -0.015);
+  const hoodBack = new THREE.Mesh(
+    cached('plHoodBack', () => rbox(0.24, 0.14, 0.13, 0.055, 2)),
+    shared.hoodieMat
+  );
+  hoodBack.position.set(0, 0.39, -0.105);
+  hoodBack.rotation.x = 0.25;
+  torso.add(collar, hoodBack);
+
+  // Accent shoulder stripes & back pro emblem
+  const stripeGeo = cached('plShoulderStripe', () => rbox(0.105, 0.045, 0.18, 0.016, 1));
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Mesh(stripeGeo, accentMat);
+    sh.position.set(sx * 0.155, 0.425, 0);
+    sh.rotation.z = sx * -0.16;
+    torso.add(sh);
+  }
+  const backCrest = new THREE.Mesh(
+    cached('plBackCrest', () => rbox(0.17, 0.15, 0.022, 0.008, 1)),
+    accentMat
+  );
+  backCrest.position.set(0, 0.25, -0.11);
+  const chestStripe = new THREE.Mesh(
+    cached('plChestStripe', () => rbox(0.26, 0.055, 0.02, 0.008, 1)),
+    accentMat
+  );
+  chestStripe.position.set(0, 0.31, 0.108);
+  torso.add(backCrest, chestStripe);
+
+  // Head + Hair/Cap + Wireless Esports Headset
+  const head = new THREE.Group();
+  head.position.set(0, 0.46, 0.01);
+  torso.add(head);
+
+  const neck = new THREE.Mesh(
+    cached('plNeck', () => new THREE.CylinderGeometry(0.052, 0.06, 0.09, 12)),
+    shared.skinMat
+  );
+  neck.position.set(0, 0.04, 0);
+  const skull = new THREE.Mesh(
+    cached('plSkull', () => new THREE.CapsuleGeometry(0.088, 0.065, 6, 14)),
+    shared.skinMat
+  );
+  skull.position.set(0, 0.16, 0.01);
+  const hair = new THREE.Mesh(
+    cached('plHair', () => new THREE.SphereGeometry(0.098, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+    mats.blackPlastic
+  );
+  hair.position.set(0, 0.175, -0.004);
+  hair.rotation.x = -0.15;
+  const headband = new THREE.Mesh(
+    cached('plHeadsetBand', () => new THREE.TorusGeometry(0.114, 0.014, 8, 22, Math.PI * 1.08)),
+    mats.blackPlastic
+  );
+  headband.position.set(0, 0.165, 0.0);
+  headband.rotation.z = -Math.PI * 0.04;
+  head.add(neck, skull, hair, headband);
+
+  const cupGeo = cached('plEarCup', () => new THREE.CylinderGeometry(0.046, 0.046, 0.028, 14));
+  const cupRingGeo = cached('plEarRing', () => new THREE.TorusGeometry(0.037, 0.006, 6, 16));
+  for (const sx of [-1, 1]) {
+    const cup = new THREE.Mesh(cupGeo, mats.blackPlastic);
+    cup.rotation.z = Math.PI / 2;
+    cup.position.set(sx * 0.106, 0.155, 0.005);
+    const ring = new THREE.Mesh(cupRingGeo, ledMat);
+    ring.rotation.y = Math.PI / 2;
+    ring.position.set(sx * 0.122, 0.155, 0.005);
+    head.add(cup, ring);
+  }
+  const mic = new THREE.Mesh(
+    cached('plBoomMic', () => rbox(0.012, 0.012, 0.11, 0.004, 1)),
+    mats.blackPlastic
+  );
+  mic.position.set(-0.085, 0.105, 0.07);
+  mic.rotation.y = 0.45;
+  head.add(mic);
+
+  // Arms + Forearms + Hands
+  const upperArmGeo = cached('plUpperArm', () => new THREE.CapsuleGeometry(0.052, 0.17, 5, 10));
+  const forearmGeo = cached('plForearm', () => new THREE.CapsuleGeometry(0.042, 0.16, 5, 10));
+  const handGeo = cached('plHand', () => new THREE.SphereGeometry(0.04, 10, 8));
+
+  const buildArm = (sx: -1 | 1) => {
+    const arm = new THREE.Group();
+    arm.position.set(sx * 0.215, 0.39, -0.01);
+    const upper = new THREE.Mesh(upperArmGeo, shared.hoodieMat);
+    upper.position.y = -0.12;
+    const cuff = new THREE.Mesh(
+      cached('plCuffBand', () => new THREE.CylinderGeometry(0.048, 0.046, 0.028, 10)),
+      accentMat
+    );
+    cuff.position.y = -0.22;
+    arm.add(upper, cuff);
+
+    const forearm = new THREE.Group();
+    forearm.position.set(0, -0.24, 0);
+    const lower = new THREE.Mesh(forearmGeo, shared.hoodieMat);
+    lower.position.y = -0.105;
+    const hand = new THREE.Mesh(handGeo, shared.skinMat);
+    hand.position.y = -0.22;
+    forearm.add(lower, hand);
+    arm.add(forearm);
+    torso.add(arm);
+    return { arm, forearm };
+  };
+  const leftA = buildArm(-1);
+  const rightA = buildArm(1);
+
+  // Handheld DualSense Controller shown when player sits in chair
+  const controllerGroup = new THREE.Group();
+  controllerGroup.position.set(0, 0.02, 0.29);
+  const padShell = new THREE.Mesh(
+    cached('plDualSense', () => rbox(0.155, 0.042, 0.095, 0.016, 2)),
+    mats.glossyWhite
+  );
+  const padGlow = new THREE.Mesh(
+    cached('plDualSenseGlow', () => rbox(0.055, 0.012, 0.042, 0.004, 1)),
+    ledMat
+  );
+  padGlow.position.set(0, 0.022, 0.008);
+  controllerGroup.add(padShell, padGlow);
+  controllerGroup.visible = false;
+  torso.add(controllerGroup);
+
+  // Legs + Shins + Sculpted Esports Sneakers
+  const thighGeo = cached('plThigh', () => new THREE.CapsuleGeometry(0.068, 0.23, 5, 10));
+  const shinGeo = cached('plShin', () => new THREE.CapsuleGeometry(0.053, 0.27, 5, 10));
+  const shoeUpperGeo = cached('plShoeUp', () => rbox(0.1, 0.075, 0.21, 0.025, 1));
+  const shoeSoleGeo = cached('plShoeSole', () => rbox(0.106, 0.026, 0.22, 0.008, 1));
+
+  const buildLeg = (sx: -1 | 1) => {
+    const leg = new THREE.Group();
+    leg.position.set(sx * 0.105, -0.02, 0);
+    const thigh = new THREE.Mesh(thighGeo, shared.pantsMat);
+    thigh.position.y = -0.175;
+    leg.add(thigh);
+
+    const shin = new THREE.Group();
+    shin.position.set(0, -0.35, 0);
+    const calf = new THREE.Mesh(shinGeo, shared.pantsMat);
+    calf.position.y = -0.19;
+    const shoeUp = new THREE.Mesh(shoeUpperGeo, shared.hoodieMat);
+    shoeUp.position.set(0, -0.435, 0.045);
+    const shoeSole = new THREE.Mesh(shoeSoleGeo, accentMat);
+    shoeSole.position.set(0, -0.482, 0.045);
+    shin.add(calf, shoeUp, shoeSole);
+    leg.add(shin);
+    hips.add(leg);
+    return { leg, shin };
+  };
+  const leftL = buildLeg(-1);
+  const rightL = buildLeg(1);
+
+  return {
+    root,
+    hips,
+    torso,
+    head,
+    leftArm: leftA.arm,
+    leftForearm: leftA.forearm,
+    rightArm: rightA.arm,
+    rightForearm: rightA.forearm,
+    leftLeg: leftL.leg,
+    leftShin: leftL.shin,
+    rightLeg: rightL.leg,
+    rightShin: rightL.shin,
+    controllerGroup,
+    contactShadow,
+    accentMat,
+    ledMat,
+    dispose: () => {
+      accentMat.dispose();
+      ledMat.dispose();
+      shadowMat.dispose();
+    },
+  };
+}
+
+/**
+ * Sets articulated player into an authentic seated esports posture inside a racing chair
+ * whose base sits at `baseElev` (z = -0.32 facing +Z monitor).
+ */
+export function poseEsportsPlayerSeated(
+  player: ArticulatedEsportsPlayer,
+  baseElev: number,
+  idleTime = 0
+): void {
+  const sway = Math.sin(idleTime * 1.35);
+  const micro = Math.sin(idleTime * 2.4);
+
+  player.hips.position.set(0, baseElev + 0.56, -0.31);
+  player.hips.rotation.set(0, 0, 0);
+
+  player.torso.position.set(0, 0.03, 0);
+  player.torso.rotation.set(0.11 + sway * 0.018, 0, 0);
+
+  player.head.rotation.set(-0.06 + micro * 0.025, Math.sin(idleTime * 0.8) * 0.055, 0);
+
+  // Legs bent forward comfortably beneath desk, sneakers grounded on pod platform
+  player.leftLeg.rotation.set(-1.46, -0.06, -0.04);
+  player.rightLeg.rotation.set(-1.46, 0.06, 0.04);
+  player.leftShin.rotation.set(1.5, 0, 0);
+  player.rightShin.rotation.set(1.5, 0, 0);
+
+  // Arms relaxed forward toward lap/desk edge holding DualSense
+  player.leftArm.rotation.set(-0.54 + micro * 0.02, 0.14, -0.14);
+  player.rightArm.rotation.set(-0.54 - micro * 0.02, -0.14, 0.14);
+  player.leftForearm.rotation.set(-0.96, 0, 0.24);
+  player.rightForearm.rotation.set(-0.96, 0, -0.24);
+
+  player.controllerGroup.visible = true;
+  player.controllerGroup.position.set(0, 0.04, 0.30);
+  player.controllerGroup.rotation.set(-0.32 + micro * 0.04, 0, 0);
+  player.contactShadow.visible = false;
+}
+
+/**
+ * Blends player smoothly through athletic stride, stair climb, and sit-down animation.
+ */
+export function poseEsportsPlayerWalk(
+  player: ArticulatedEsportsPlayer,
+  phase: number,
+  strideAmount: number,
+  climbFactor: number,
+  sitBlend: number
+): void {
+  const s = THREE.MathUtils.clamp(sitBlend, 0, 1);
+  const kWalk = (1 - s) * THREE.MathUtils.clamp(strideAmount, 0, 1);
+
+  const lSwing = Math.sin(phase) * (0.58 + climbFactor * 0.24) * kWalk;
+  const rSwing = -lSwing;
+  const lKnee = Math.max(0.08, (Math.cos(phase) * 0.55 + 0.38 + climbFactor * 0.52) * kWalk);
+  const rKnee = Math.max(0.08, (-Math.cos(phase) * 0.55 + 0.38 + climbFactor * 0.52) * kWalk);
+
+  const bob = Math.abs(Math.cos(phase)) * 0.032 * kWalk;
+  const walkHipY = 0.88 + bob;
+  // Relative to pod platform top (y_pod = 0.15): cushion seat height is 0.56m -> matches seated height (0.71m)
+  const sitHipY = 0.56;
+  player.hips.position.set(0, THREE.MathUtils.lerp(walkHipY, sitHipY, s), 0);
+  player.hips.rotation.set(0, 0, 0);
+
+  // Slight forward lean while climbing stairs or sitting forward in racing seat
+  const walkLean = climbFactor * 0.14 * kWalk;
+  player.torso.rotation.set(
+    THREE.MathUtils.lerp(walkLean, 0.11, s),
+    Math.sin(phase) * 0.06 * kWalk,
+    0
+  );
+  player.head.rotation.set(THREE.MathUtils.lerp(-0.04 * climbFactor, -0.06, s), 0, 0);
+
+  // Legs interpolate smoothly from stride to seated chair angle
+  player.leftLeg.rotation.set(
+    THREE.MathUtils.lerp(-lSwing, -1.46, s),
+    THREE.MathUtils.lerp(0, -0.06, s),
+    THREE.MathUtils.lerp(0, -0.04, s)
+  );
+  player.rightLeg.rotation.set(
+    THREE.MathUtils.lerp(-rSwing, -1.46, s),
+    THREE.MathUtils.lerp(0, 0.06, s),
+    THREE.MathUtils.lerp(0, 0.04, s)
+  );
+  player.leftShin.rotation.set(THREE.MathUtils.lerp(lKnee, 1.5, s), 0, 0);
+  player.rightShin.rotation.set(THREE.MathUtils.lerp(rKnee, 1.5, s), 0, 0);
+
+  // Arms swing opposite legs while walking, then rise together to grip DualSense
+  player.leftArm.rotation.set(
+    THREE.MathUtils.lerp(-rSwing * 0.75, -0.54, s),
+    THREE.MathUtils.lerp(0, 0.14, s),
+    THREE.MathUtils.lerp(-0.08, -0.14, s)
+  );
+  player.rightArm.rotation.set(
+    THREE.MathUtils.lerp(-lSwing * 0.75, -0.54, s),
+    THREE.MathUtils.lerp(0, -0.14, s),
+    THREE.MathUtils.lerp(0.08, 0.14, s)
+  );
+  player.leftForearm.rotation.set(THREE.MathUtils.lerp(-0.34, -0.96, s), 0, THREE.MathUtils.lerp(0, 0.24, s));
+  player.rightForearm.rotation.set(THREE.MathUtils.lerp(-0.34, -0.96, s), 0, THREE.MathUtils.lerp(0, -0.24, s));
+
+  player.controllerGroup.visible = s > 0.55;
+  player.controllerGroup.position.set(0, 0.04, 0.30);
+  player.controllerGroup.rotation.set(-0.32, 0, 0);
+
+  const shadowMat = player.contactShadow.material as THREE.MeshBasicMaterial;
+  shadowMat.opacity = 0.85 * (1 - s);
+  player.contactShadow.visible = s < 0.96;
+}
+
+// ---------------------------------------------------------------------------
 // GPU-Instanced 128-Pod Colosseum Fleet (~12 draw calls total for all 128 stations +
-// 2 draw calls for 128 curved OLED screens + 1 draw call for 128 billboard badges!)
+// ~4 draw calls for 128 seated esports players + 2 screen calls + 1 badge call!)
 // ---------------------------------------------------------------------------
 
 export interface PodFleetItemSpec {
@@ -1784,8 +2292,122 @@ export interface InstancedPodFleet {
     hoverSlot: number | null,
     selectedSlot: number | null,
     pulse: number,
-    getParticipant: (slot: number) => { nickname: string; badge?: string | null } | undefined
+    getParticipant: (slot: number) => { nickname: string; badge?: string | null } | undefined,
+    isSlotWalking?: (slot: number) => boolean
   ) => void;
+}
+
+function buildSeatedFleetGamerProto(
+  mats: BunkerMaterials,
+  opts: {
+    hoodieMat: THREE.Material;
+    pantsMat: THREE.Material;
+    skinMat: THREE.Material;
+    accentMat: THREE.Material;
+    capMat: THREE.Material;
+  }
+): THREE.Group {
+  const g = new THREE.Group();
+  const base = 0.15;
+
+  // Root matches chair position & rotation so seated gamer aligns 1:1 with chair
+  const hipRoot = new THREE.Group();
+  hipRoot.position.set(0, base + 0.56, -0.31);
+
+  const chest = new THREE.Mesh(
+    cached('flGamerChest', () => new THREE.BoxGeometry(0.35, 0.42, 0.21)),
+    opts.hoodieMat
+  );
+  chest.position.set(0, 0.24, 0.025);
+  chest.rotation.x = 0.12;
+  hipRoot.add(chest);
+
+  const collar = new THREE.Mesh(
+    cached('flGamerCollar', () => new THREE.CylinderGeometry(0.11, 0.12, 0.07, 10)),
+    opts.hoodieMat
+  );
+  collar.position.set(0, 0.45, 0.04);
+  hipRoot.add(collar);
+
+  const stripeGeo = cached('flGamerStripe', () => new THREE.BoxGeometry(0.09, 0.04, 0.17));
+  for (const sx of [-1, 1]) {
+    const st = new THREE.Mesh(stripeGeo, opts.accentMat);
+    st.position.set(sx * 0.15, 0.43, 0.03);
+    hipRoot.add(st);
+  }
+  const backBadge = new THREE.Mesh(
+    cached('flGamerBadge', () => new THREE.BoxGeometry(0.16, 0.14, 0.02)),
+    opts.accentMat
+  );
+  backBadge.position.set(0, 0.26, -0.085);
+  hipRoot.add(backBadge);
+
+  const neck = new THREE.Mesh(
+    cached('flGamerNeck', () => new THREE.CylinderGeometry(0.05, 0.058, 0.08, 8)),
+    opts.skinMat
+  );
+  neck.position.set(0, 0.49, 0.05);
+  const head = new THREE.Mesh(
+    cached('flGamerHead', () => new THREE.CapsuleGeometry(0.085, 0.055, 4, 10)),
+    opts.skinMat
+  );
+  head.position.set(0, 0.61, 0.06);
+  const hair = new THREE.Mesh(
+    cached('flGamerHair', () => new THREE.SphereGeometry(0.094, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+    opts.capMat
+  );
+  hair.position.set(0, 0.625, 0.048);
+  const band = new THREE.Mesh(
+    cached('flGamerBand', () => new THREE.TorusGeometry(0.108, 0.013, 6, 14, Math.PI)),
+    opts.capMat
+  );
+  band.position.set(0, 0.61, 0.055);
+  hipRoot.add(neck, head, hair, band);
+
+  const earGeo = cached('flGamerEar', () => new THREE.CylinderGeometry(0.042, 0.042, 0.028, 10));
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(earGeo, opts.accentMat);
+    ear.rotation.z = Math.PI / 2;
+    ear.position.set(sx * 0.104, 0.605, 0.058);
+    hipRoot.add(ear);
+  }
+
+  // Arms angled forward holding hands together near desk edge
+  const armGeo = cached('flGamerArm', () => new THREE.CapsuleGeometry(0.048, 0.20, 4, 8));
+  const forearmGeo = cached('flGamerForearm', () => new THREE.CapsuleGeometry(0.038, 0.18, 4, 8));
+  for (const sx of [-1, 1]) {
+    const uArm = new THREE.Mesh(armGeo, opts.hoodieMat);
+    uArm.position.set(sx * 0.21, 0.28, 0.09);
+    uArm.rotation.set(-0.58, 0, sx * 0.14);
+    const fArm = new THREE.Mesh(forearmGeo, opts.hoodieMat);
+    fArm.position.set(sx * 0.14, 0.18, 0.24);
+    fArm.rotation.set(-1.38, sx * -0.42, 0);
+    hipRoot.add(uArm, fArm);
+  }
+  const handsPad = new THREE.Mesh(
+    cached('flGamerPad', () => new THREE.BoxGeometry(0.15, 0.04, 0.09)),
+    opts.capMat
+  );
+  handsPad.position.set(0, 0.18, 0.34);
+  hipRoot.add(handsPad);
+
+  // Thighs + Shins + Sneakers seated cleanly under desk
+  const thighGeo = cached('flGamerThigh', () => new THREE.CapsuleGeometry(0.064, 0.24, 4, 8));
+  const shinGeo = cached('flGamerShin', () => new THREE.CapsuleGeometry(0.05, 0.28, 4, 8));
+  const shoeGeo = cached('flGamerShoe', () => new THREE.BoxGeometry(0.098, 0.075, 0.19));
+  for (const sx of [-1, 1]) {
+    const thigh = new THREE.Mesh(thighGeo, opts.pantsMat);
+    thigh.rotation.x = -1.46;
+    thigh.position.set(sx * 0.105, -0.03, 0.17);
+    const shin = new THREE.Mesh(shinGeo, opts.pantsMat);
+    shin.position.set(sx * 0.11, -0.25, 0.35);
+    const shoe = new THREE.Mesh(shoeGeo, opts.hoodieMat);
+    shoe.position.set(sx * 0.11, -0.45, 0.39);
+    hipRoot.add(thigh, shin, shoe);
+  }
+
+  g.add(hipRoot);
+  return g;
 }
 
 /**
@@ -2050,7 +2672,7 @@ export function buildInstancedPodFleet(
   protoGroup.updateMatrixWorld(true);
 
   const normalizeGeo = (src: THREE.BufferGeometry, worldMat: THREE.Matrix4): THREE.BufferGeometry => {
-    const g = src.index ? src.toNonIndexed() : src.clone();
+    const g = src.clone();
     if (!g.attributes.normal) g.computeVertexNormals();
     g.applyMatrix4(worldMat);
     const vCount = g.attributes.position.count;
@@ -2063,6 +2685,16 @@ export function buildInstancedPodFleet(
       }
     }
     return g;
+  };
+
+  const mergeBucketGeos = (geos: THREE.BufferGeometry[]): THREE.BufferGeometry | null => {
+    if (geos.length === 1) return geos[0];
+    const allIndexed = geos.every((geo) => geo.index !== null);
+    const inputs = allIndexed ? geos : geos.map((geo) => (geo.index ? geo.toNonIndexed() : geo));
+    const merged = mergeGeometries(inputs, false);
+    inputs.forEach((g) => g.dispose());
+    geos.forEach((g) => g.dispose());
+    return merged;
   };
 
   let screenProtoGeo: THREE.BufferGeometry | null = null;
@@ -2099,8 +2731,7 @@ export function buildInstancedPodFleet(
   let accentInst: THREE.InstancedMesh | null = null;
 
   for (const [origMat, geos] of buckets.entries()) {
-    const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-    if (geos.length > 1) geos.forEach((g) => g.dispose());
+    const merged = mergeBucketGeos(geos);
     if (!merged) continue;
     disposables.push(merged);
 
@@ -2158,6 +2789,63 @@ export function buildInstancedPodFleet(
     disposables.push(liveScreenInst, lobbyScreenInst);
   }
 
+  // GPU-Instanced Seated Esports Pro Players for all 128 Pods (~5 draw calls total!)
+  const sharedGamerMats = getSharedPlayerMaterials();
+  const gamerAccentMarkerMat = new THREE.MeshStandardMaterial();
+  const gamerAccentBaseMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.44,
+    metalness: 0.14,
+  });
+  disposables.push(gamerAccentBaseMat);
+
+  const gamerProto = buildSeatedFleetGamerProto(mats, {
+    hoodieMat: sharedGamerMats.hoodieMat,
+    pantsMat: sharedGamerMats.pantsMat,
+    skinMat: sharedGamerMats.skinMat,
+    accentMat: gamerAccentMarkerMat,
+    capMat: mats.blackPlastic,
+  });
+  gamerProto.updateMatrixWorld(true);
+
+  const gamerBuckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  gamerProto.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh || !m.geometry) return;
+    const mat = m.material as THREE.Material;
+    let list = gamerBuckets.get(mat);
+    if (!list) {
+      list = [];
+      gamerBuckets.set(mat, list);
+    }
+    list.push(normalizeGeo(m.geometry, m.matrixWorld));
+  });
+
+  const fleetGamerInsts: THREE.InstancedMesh[] = [];
+  let gamerAccentInst: THREE.InstancedMesh | null = null;
+  for (const [origMat, geos] of gamerBuckets.entries()) {
+    const merged = mergeBucketGeos(geos);
+    if (!merged) continue;
+    disposables.push(merged);
+
+    const isGamerAccent = origMat === gamerAccentMarkerMat;
+    const targetMat = isGamerAccent ? gamerAccentBaseMat : origMat;
+    const inst = new THREE.InstancedMesh(merged, targetMat, count);
+    inst.frustumCulled = false;
+    inst.matrixAutoUpdate = false;
+    inst.castShadow = castShadows && (origMat === sharedGamerMats.hoodieMat || isGamerAccent);
+    inst.receiveShadow = castShadows;
+    for (let i = 0; i < count; i++) {
+      inst.setMatrixAt(i, specs[i].isOccupied ? specs[i].matrix : zeroMat);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    root.add(inst);
+    fleetGamerInsts.push(inst);
+    disposables.push(inst);
+    if (isGamerAccent) gamerAccentInst = inst;
+  }
+  gamerAccentMarkerMat.dispose();
+
   // Dedicated Ultra-High-Detail Hero Pod Station (shown ONLY when user clicks a pod `#01`..`#128` for 1st-person close-up!)
   const heroAccentMat = new THREE.MeshStandardMaterial({
     color: '#2b6fb6',
@@ -2175,6 +2863,15 @@ export function buildInstancedPodFleet(
     withPS5: true,
     platRadius: 1.06,
   });
+  const heroSeatedGamer = buildArticulatedEsportsPlayer(mats, {
+    accentHex: '#F5C451',
+    ledHex: '#F5C451',
+    withShadow: false,
+  });
+  poseEsportsPlayerSeated(heroSeatedGamer, 0.15, 0);
+  heroSeatedGamer.root.visible = false;
+  heroStation.group.add(heroSeatedGamer.root);
+
   heroStation.group.visible = false;
   heroStation.group.matrixAutoUpdate = false;
   let heroScreenMesh: THREE.Mesh | null = null;
@@ -2183,13 +2880,13 @@ export function buildInstancedPodFleet(
     if (m.isMesh && m.name === 'podScreen') heroScreenMesh = m;
   });
   root.add(heroStation.group);
-  disposables.push(heroAccentMat, heroStation.led);
+  disposables.push(heroAccentMat, heroStation.led, heroSeatedGamer);
 
-  // 1 Single Draw Call for all 128 Billboard Pod Badges (#01..#128) via Mipmapped Retina 8x16 Texture Atlas
+  // 1 Single Draw Call for all 128 Billboard Pod Badges (#01..#128) via Power-of-Two 2048x1024 8x16 Atlas
   const COLS = 8;
   const ROWS = 16;
-  const CW = 320;
-  const CH = 80;
+  const CW = 256;
+  const CH = 64;
   const atlasCanvas = document.createElement('canvas');
   atlasCanvas.width = COLS * CW;
   atlasCanvas.height = ROWS * CH;
@@ -2210,12 +2907,12 @@ export function buildInstancedPodFleet(
     actx.clearRect(ox, oy, CW, CH);
     actx.fillStyle = 'rgba(6, 10, 19, 0.92)';
     actx.beginPath();
-    actx.roundRect(ox + 12, oy + 10, CW - 24, CH - 20, 22);
+    actx.roundRect(ox + 10, oy + 8, CW - 20, CH - 16, 18);
     actx.fill();
     actx.strokeStyle = hex;
-    actx.lineWidth = 4;
+    actx.lineWidth = 3;
     actx.stroke();
-    actx.font = '900 26px system-ui, -apple-system, monospace';
+    actx.font = '900 21px system-ui, -apple-system, monospace';
     actx.fillStyle = hex;
     actx.textAlign = 'center';
     actx.textBaseline = 'middle';
@@ -2296,14 +2993,18 @@ export function buildInstancedPodFleet(
 
   const syncHeroPod = (
     selSlot: number | null,
-    getParticipant: (slot: number) => { nickname: string; badge?: string | null } | undefined
+    getParticipant: (slot: number) => { nickname: string; badge?: string | null } | undefined,
+    isSlotWalking?: (slot: number) => boolean
   ) => {
     if (selSlot === null || selSlot < 1 || selSlot > count) {
       heroStation.group.visible = false;
+      heroSeatedGamer.root.visible = false;
       return;
     }
     const selIdx = selSlot - 1;
     const p = getParticipant(selSlot);
+    const walking = isSlotWalking?.(selSlot) ?? false;
+    const seatedOccupied = Boolean(p) && !walking;
     const isClub = p?.badge === 'BROTHERS_CLUB';
     heroStation.group.visible = true;
     heroStation.group.matrix.copy(specs[selIdx].matrix);
@@ -2312,8 +3013,23 @@ export function buildInstancedPodFleet(
     heroStation.led.color
       .copy(p ? (isClub ? ledGoldCol : ledEmeraldCol) : ledBlueCol)
       .multiplyScalar(bloomEnabled ? 2.1 : 1.08);
+    heroSeatedGamer.root.visible = seatedOccupied;
+    if (seatedOccupied) {
+      heroSeatedGamer.accentMat.color.copy(isClub ? ledGoldCol : ledEmeraldCol);
+      heroSeatedGamer.ledMat.color
+        .copy(isClub ? ledGoldCol : ledEmeraldCol)
+        .multiplyScalar(bloomEnabled ? 1.85 : 1.05);
+    }
     if (heroScreenMesh) {
-      heroScreenMesh.material = p ? liveScreenMat : lobbyScreenMat;
+      heroScreenMesh.material = seatedOccupied ? liveScreenMat : lobbyScreenMat;
+    }
+  };
+
+  const setSlotGamerVisible = (idx: number, vis: boolean) => {
+    const m = vis ? specs[idx].matrix : zeroMat;
+    for (const inst of fleetGamerInsts) {
+      inst.setMatrixAt(idx, m);
+      inst.instanceMatrix.needsUpdate = true;
     }
   };
 
@@ -2335,11 +3051,14 @@ export function buildInstancedPodFleet(
     hoverSlot,
     selectedSlot,
     pulse,
-    getParticipant
+    getParticipant,
+    isSlotWalking
   ) => {
     let atlasDirty = false;
     let screensDirty = false;
     let accentDirty = false;
+    let gamerAccentDirty = false;
+    let gamerMatrixDirty = false;
     let ledDirty = false;
 
     // Gentle global LED breathing via 1 single uniform scalar (ZERO per-frame GPU buffer uploads!)
@@ -2349,10 +3068,13 @@ export function buildInstancedPodFleet(
     if (selectedSlot !== prevSelected) {
       if (prevSelected !== null && prevSelected >= 1 && prevSelected <= count) {
         const oldIdx = prevSelected - 1;
-        setSlotFleetVisible(oldIdx, true, Boolean(getParticipant(prevSelected)));
+        const oldSeated = Boolean(getParticipant(prevSelected)) && !(isSlotWalking?.(prevSelected) ?? false);
+        setSlotFleetVisible(oldIdx, true, oldSeated);
+        setSlotGamerVisible(oldIdx, oldSeated);
       }
       if (selectedSlot !== null && selectedSlot >= 1 && selectedSlot <= count) {
         setSlotFleetVisible(selectedSlot - 1, false, false);
+        setSlotGamerVisible(selectedSlot - 1, false);
       }
       prevSelected = selectedSlot;
       const selSpec =
@@ -2385,7 +3107,7 @@ export function buildInstancedPodFleet(
         hideAttr[i] = hidden;
       }
       hideInstAttr.needsUpdate = true;
-      syncHeroPod(selectedSlot, getParticipant);
+      syncHeroPod(selectedSlot, getParticipant, isSlotWalking);
     }
 
     const hoverChanged = hoverSlot !== prevHover;
@@ -2394,8 +3116,10 @@ export function buildInstancedPodFleet(
     for (let i = 0; i < count; i++) {
       const slot = specs[i].slot;
       const p = getParticipant(slot);
+      const walking = isSlotWalking?.(slot) ?? false;
+      const seatedOccupied = Boolean(p) && !walking;
       const isClub = p?.badge === 'BROTHERS_CLUB';
-      const key = p ? `${p.nickname}:${p.badge ?? ''}` : '';
+      const key = p ? `${p.nickname}:${p.badge ?? ''}:${walking ? 'W' : 'S'}` : '';
       const stateChanged = key !== lastKeys[i];
 
       if (stateChanged) {
@@ -2408,19 +3132,29 @@ export function buildInstancedPodFleet(
           accentInst.setColorAt(i, p ? (isClub ? leatherGoldCol : leatherEmeraldCol) : leatherBlueCol);
           accentDirty = true;
         }
-        if (liveScreenInst && lobbyScreenInst && slot !== selectedSlot) {
-          liveScreenInst.setMatrixAt(i, p ? specs[i].matrix : zeroMat);
-          lobbyScreenInst.setMatrixAt(i, p ? zeroMat : specs[i].matrix);
-          screensDirty = true;
+        if (gamerAccentInst && seatedOccupied) {
+          gamerAccentInst.setColorAt(i, isClub ? ledGoldCol : ledEmeraldCol);
+          gamerAccentDirty = true;
         }
-        if (slot === selectedSlot) {
-          syncHeroPod(selectedSlot, getParticipant);
+        if (slot !== selectedSlot) {
+          const gm = seatedOccupied ? specs[i].matrix : zeroMat;
+          for (const inst of fleetGamerInsts) {
+            inst.setMatrixAt(i, gm);
+          }
+          gamerMatrixDirty = true;
+          if (liveScreenInst && lobbyScreenInst) {
+            liveScreenInst.setMatrixAt(i, seatedOccupied ? specs[i].matrix : zeroMat);
+            lobbyScreenInst.setMatrixAt(i, seatedOccupied ? zeroMat : specs[i].matrix);
+            screensDirty = true;
+          }
+        } else {
+          syncHeroPod(selectedSlot, getParticipant, isSlotWalking);
         }
       }
 
       if ((stateChanged || hoverChanged) && ledInst) {
         const base = p ? (isClub ? ledGoldCol : ledEmeraldCol) : ledBlueCol;
-        const k = slot === hoverSlot ? hoverLedScale : baseLedScale;
+        const k = slot === hoverSlot ? hoverLedScale : walking ? hoverLedScale * 1.15 : baseLedScale;
         tmpCol.copy(base).multiplyScalar(k);
         ledInst.setColorAt(i, tmpCol);
         ledDirty = true;
@@ -2429,6 +3163,12 @@ export function buildInstancedPodFleet(
 
     if (atlasDirty) atlasTex.needsUpdate = true;
     if (accentDirty && accentInst?.instanceColor) accentInst.instanceColor.needsUpdate = true;
+    if (gamerAccentDirty && gamerAccentInst?.instanceColor) gamerAccentInst.instanceColor.needsUpdate = true;
+    if (gamerMatrixDirty) {
+      for (const inst of fleetGamerInsts) {
+        inst.instanceMatrix.needsUpdate = true;
+      }
+    }
     if (screensDirty && liveScreenInst && lobbyScreenInst) {
       liveScreenInst.instanceMatrix.needsUpdate = true;
       lobbyScreenInst.instanceMatrix.needsUpdate = true;

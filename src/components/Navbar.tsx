@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   Radio,
+  Search,
   Swords,
   UserPlus,
   X,
@@ -69,6 +70,17 @@ export function Navbar({
     setIsReadyLocal(Boolean(currentUser?.isReadyNow));
   }, [currentUser?.isReadyNow]);
 
+  useEffect(() => {
+    const onReadyChanged = (ev: Event) => {
+      const custom = ev as CustomEvent<{ isReady?: boolean }>;
+      if (typeof custom.detail?.isReady === 'boolean') {
+        setIsReadyLocal(custom.detail.isReady);
+      }
+    };
+    window.addEventListener('bunker:ready-changed', onReadyChanged);
+    return () => window.removeEventListener('bunker:ready-changed', onReadyChanged);
+  }, []);
+
   // Allow any child component (e.g. 3D Stadium HUD) to open the Auth Modal via custom event
   useEffect(() => {
     const handler = (ev: Event) => {
@@ -102,6 +114,9 @@ export function Navbar({
       if (isReadyLocal) {
         await fetch('/api/matchmaking/ready', { method: 'DELETE' });
         setIsReadyLocal(false);
+        window.dispatchEvent(
+          new CustomEvent('bunker:ready-changed', { detail: { isReady: false } })
+        );
       } else {
         await fetch('/api/matchmaking/ready', {
           method: 'POST',
@@ -109,6 +124,9 @@ export function Navbar({
           body: JSON.stringify({ durationMinutes: 60 }),
         });
         setIsReadyLocal(true);
+        window.dispatchEvent(
+          new CustomEvent('bunker:ready-changed', { detail: { isReady: true } })
+        );
       }
       router.refresh();
     } finally {
@@ -183,13 +201,14 @@ export function Navbar({
   const navLinks: Array<{ href: string; label: string; badge?: number }> = [
     { href: '/', label: '3D Бункер' },
     { href: '/tournaments', label: 'Турніри' },
-    { href: '/leaderboard', label: 'Рейтинг & ELO' },
+    { href: '/leaderboard', label: 'Рейтинг' },
+    { href: '/tma', label: 'Пульт' },
     { href: '/rules', label: 'Регламент' },
     ...(isAdmin
       ? [
           {
             href: '/admin',
-            label: 'VAR / Адмін',
+            label: 'VAR',
             badge: disputedCount > 0 ? disputedCount : undefined,
           },
         ]
@@ -226,8 +245,8 @@ export function Navbar({
             <BrandLogo size="sm" />
           </Link>
 
-          {/* Segmented Spatial Capsule Navigation */}
-          <nav className="pointer-events-auto hidden xl:flex items-center gap-1 bg-[#070A14]/80 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl shadow-lg">
+          {/* Segmented Spatial Capsule Navigation (Laptop md+ & Desktop xl+) */}
+          <nav className="pointer-events-auto hidden md:flex items-center gap-0.5 lg:gap-1 bg-[#070A14]/85 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl shadow-lg">
             {navLinks.map((item) => {
               const isActive =
                 item.href === '/'
@@ -237,7 +256,7 @@ export function Navbar({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`relative px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                  className={`relative px-2.5 lg:px-3.5 py-1.5 rounded-full text-[11px] lg:text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] shadow-sm font-extrabold'
                       : 'text-slate-300 hover:text-white'
@@ -255,27 +274,39 @@ export function Navbar({
           </nav>
 
           {/* Right Action Pills */}
-          <div className="pointer-events-auto hidden md:flex items-center gap-2 shrink-0">
+          <div className="pointer-events-auto hidden md:flex items-center gap-1.5 lg:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-search'))}
+              title="Швидкий пошук гравців та турнірів (Ctrl+K)"
+              className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#070A14]/85 hover:bg-white/10 border border-white/[0.12] text-[11px] font-bold text-slate-200 inline-flex items-center gap-1.5 transition-all"
+            >
+              <Search className="w-3.5 h-3.5 text-amber-300" />
+              <span className="hidden lg:inline font-mono text-[10px] text-slate-400">
+                Ctrl+K
+              </span>
+            </button>
+
             {!compactSpatial && (
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
-                className="px-3.5 py-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-extrabold text-gold inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
+                className="px-3 py-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-extrabold text-gold inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
               >
                 <UaFlag className="w-3.5 h-2.5 shrink-0" />
-                <span>Банка ЗСУ</span>
+                <span className="hidden xl:inline">Банка ЗСУ</span>
                 <ExternalLink className="w-3 h-3" />
               </button>
             )}
 
             {currentUser ? (
-              <div className="flex items-center gap-2 bg-[#070A14]/80 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl">
+              <div className="flex items-center gap-1.5 lg:gap-2 bg-[#070A14]/85 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl">
                 <button
                   type="button"
                   disabled={readyBusy}
                   onClick={handleToggleReady}
                   title="Сповістити суперників, що ви зараз біля консолі і готові зіграти матч"
-                  className={`px-3 py-1.5 rounded-full text-[0.7rem] font-extrabold inline-flex items-center gap-1.5 transition-all ${
+                  className={`px-2.5 lg:px-3 py-1.5 rounded-full text-[0.7rem] font-extrabold inline-flex items-center gap-1.5 transition-all ${
                     isReadyLocal
                       ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/40 shadow-[0_0_15px_rgba(16,185,129,0.25)]'
                       : 'bg-white/[0.05] text-slate-300 hover:text-white border border-white/10'
@@ -286,13 +317,15 @@ export function Navbar({
                       isReadyLocal ? 'text-emerald-400 animate-pulse' : 'text-slate-400'
                     }`}
                   />
-                  <span>{isReadyLocal ? 'Біля консолі' : 'Я онлайн'}</span>
+                  <span className="hidden lg:inline">
+                    {isReadyLocal ? 'Біля консолі' : 'Я онлайн'}
+                  </span>
                 </button>
 
                 {activeMatch && myOpponent && (
                   <Link
                     href={`/tournaments/${activeMatch.tournamentSlug}?match=${activeMatch.id}`}
-                    className="px-3 py-1.5 rounded-full bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-[0.7rem] font-extrabold text-sky-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
+                    className="hidden xl:inline-flex px-3 py-1.5 rounded-full bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-[0.7rem] font-extrabold text-sky-200 items-center gap-1.5 whitespace-nowrap transition-all"
                   >
                     <Swords className="w-3.5 h-3.5" />
                     <span>vs {myOpponent.nickname}</span>
@@ -302,16 +335,16 @@ export function Navbar({
                 <Link
                   href={`/players/${encodeURIComponent(currentUser.nickname)}`}
                   title="Відкрити БУНКЕР ID Паспорт гравця"
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] whitespace-nowrap transition-all"
+                  className="flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] whitespace-nowrap transition-all"
                 >
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
                     style={{ backgroundColor: currentUser.avatarColor }}
                   />
-                  <span className="text-xs font-bold text-white">
+                  <span className="text-xs font-bold text-white max-w-[96px] lg:max-w-none truncate">
                     {currentUser.nickname}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-[0.62rem] font-mono font-bold bg-white/[0.1] text-amber-200 tabular-nums">
+                  <span className="px-1.5 lg:px-2 py-0.5 rounded-full text-[0.62rem] font-mono font-bold bg-white/[0.1] text-amber-200 tabular-nums">
                     {isAdmin ? 'VAR' : `${currentUser.eloRating}`}
                   </span>
                 </Link>
@@ -327,7 +360,7 @@ export function Navbar({
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 bg-[#070A14]/80 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl">
+              <div className="flex items-center gap-1.5 bg-[#070A14]/85 p-1 rounded-full border border-white/[0.12] backdrop-blur-2xl">
                 <button
                   type="button"
                   onClick={() => {
@@ -335,7 +368,7 @@ export function Navbar({
                     setError(null);
                     setAuthOpen(true);
                   }}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-bold text-slate-200 hover:text-white transition-all"
+                  className="px-3 py-1.5 rounded-full text-xs font-bold text-slate-200 hover:text-white transition-all"
                 >
                   Увійти
                 </button>
@@ -346,17 +379,25 @@ export function Navbar({
                     setError(null);
                     setAuthOpen(true);
                   }}
-                  className="px-4 py-1.5 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] hover:brightness-110 transition-all inline-flex items-center gap-1.5"
+                  className="px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] hover:brightness-110 transition-all inline-flex items-center gap-1.5"
                 >
                   <Zap className="w-3.5 h-3.5" />
-                  <span>Швидкий старт</span>
+                  <span>Старт</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Mobile Quick Auth + Burger */}
-          <div className="pointer-events-auto flex xl:hidden items-center gap-1.5 shrink-0">
+          {/* Mobile Quick Search + Auth + Burger (md:hidden) */}
+          <div className="pointer-events-auto flex md:hidden items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              aria-label="Пошук гравців та турнірів"
+              onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-search'))}
+              className="p-2 rounded-full bg-[#070A14] border border-white/15 text-amber-300"
+            >
+              <Search className="w-4 h-4" />
+            </button>
             {!currentUser ? (
               <>
                 <button
@@ -366,7 +407,7 @@ export function Navbar({
                     setError(null);
                     setAuthOpen(true);
                   }}
-                  className="md:hidden px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-white/[0.07] border border-white/15 text-slate-200 hover:text-white"
+                  className="px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-white/[0.07] border border-white/15 text-slate-200 hover:text-white"
                 >
                   Увійти
                 </button>
@@ -377,7 +418,7 @@ export function Navbar({
                     setError(null);
                     setAuthOpen(true);
                   }}
-                  className="md:hidden px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] inline-flex items-center gap-1 shadow-sm"
+                  className="px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] inline-flex items-center gap-1 shadow-sm"
                 >
                   <Zap className="w-3 h-3" />
                   <span>Старт</span>
@@ -386,7 +427,7 @@ export function Navbar({
             ) : (
               <Link
                 href={`/players/${encodeURIComponent(currentUser.nickname)}`}
-                className="md:hidden px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-white/[0.08] border border-white/15 text-white max-w-[110px] truncate"
+                className="px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-white/[0.08] border border-white/15 text-white max-w-[105px] truncate"
               >
                 {currentUser.nickname}
               </Link>
@@ -395,53 +436,16 @@ export function Navbar({
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
               aria-label="Меню навігації"
-              className="p-2 sm:p-2.5 rounded-full bg-[#070A14] border border-white/15 text-slate-100"
+              className="p-2 rounded-full bg-[#070A14] border border-white/15 text-slate-100"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile 5-Tab Segmented Bar (All 5 sections fit 100% on 360px+ phones with zero horizontal scroll!) */}
-        <nav
-          aria-label="Мобільна навігація розділами"
-          className={`pointer-events-auto md:hidden grid grid-cols-5 gap-1 ${
-            compactSpatial ? 'pt-1.5 pb-0.5' : 'px-2.5 pb-2'
-          }`}
-        >
-          {(
-            [
-              { href: '/', label: '3D Зал', badge: undefined, flag: false },
-              { href: '/tournaments', label: 'Турніри', badge: undefined, flag: false },
-              { href: '/leaderboard', label: 'Рейтинг', badge: undefined, flag: false },
-              { href: '/rules', label: 'Правила', badge: undefined, flag: false },
-              { href: '/tma', label: 'Пульт', badge: undefined, flag: true },
-            ] as Array<{ href: string; label: string; badge?: number; flag?: boolean }>
-          ).map((item) => {
-            const isActive =
-              item.href === '/'
-                ? pathname === '/'
-                : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`px-1 py-1.5 rounded-full text-[10.5px] font-extrabold whitespace-nowrap transition-all flex items-center justify-center gap-1 ${
-                  isActive
-                    ? 'bg-amber-400 text-[#050811] shadow-sm'
-                    : 'bg-white/[0.06] text-slate-300 border border-white/10 hover:text-white'
-                }`}
-              >
-                {item.flag && <UaFlag className="w-3 h-2 shrink-0" />}
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Mobile Quick Command Drawer (Solid dark background, ZSU Jar, Ready Status & Auth — no redundant links!) */}
+        {/* Mobile Quick Command Drawer (Solid dark background, ZSU Jar, Ready Status & Auth) */}
         {mobileOpen && (
-          <div className="pointer-events-auto xl:hidden mt-2 mx-1 rounded-3xl border border-amber-400/30 bg-[#080C18] px-4 py-4 space-y-3 shadow-[0_24px_60px_rgba(0,0,0,0.95)]">
+          <div className="pointer-events-auto md:hidden mt-2 mx-1 rounded-3xl border border-amber-400/30 bg-[#080C18] px-4 py-4 space-y-3 shadow-[0_24px_60px_rgba(0,0,0,0.95)]">
             <div className="text-[11px] font-mono uppercase tracking-wider text-amber-300 font-extrabold">
               Швидкий Пульт Гравця • BUNKER UA
             </div>
@@ -468,6 +472,15 @@ export function Navbar({
                 className="px-4 py-2.5 rounded-2xl bg-sky-400/15 border border-sky-400/35 text-xs font-extrabold text-sky-200 flex items-center justify-between"
               >
                 <span>📱 Мобільний Пульт & AI-VAR</span>
+                <span>→</span>
+              </Link>
+
+              <Link
+                href="/rules"
+                onClick={() => setMobileOpen(false)}
+                className="px-4 py-2.5 rounded-2xl bg-white/[0.06] border border-white/15 text-xs font-extrabold text-slate-200 flex items-center justify-between"
+              >
+                <span>⚖️ Регламент &amp; Правила 1v1</span>
                 <span>→</span>
               </Link>
 

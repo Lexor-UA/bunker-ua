@@ -359,9 +359,85 @@ export interface OpenChallenge {
   eloMin: number;
   eloMax: number;
   note: string;
-  status: 'OPEN' | 'ACCEPTED' | 'CANCELLED';
+  isRanked: boolean;
+  seriesFormat: 'BO1' | 'BO3';
+  targetOpponentId: string | null;
+  targetOpponent: {
+    userId: string;
+    nickname: string;
+    platform: PlatformType;
+    eaId: string;
+    telegram: string;
+    eloRating: number;
+    badge: UserBadge;
+    city: string;
+    avatarColor: string;
+  } | null;
+  score1: number | null;
+  score2: number | null;
+  submittedById: string | null;
+  winnerId: string | null;
+  proofImageUrl: string | null;
+  eloDelta: number | null;
+  completedAt: string | null;
+  status: 'OPEN' | 'ACCEPTED' | 'PENDING_CONFIRM' | 'COMPLETED' | 'CANCELLED';
   expiresAt: string;
   createdAt: string;
+}
+
+export interface MatchMessage {
+  id: string;
+  matchId: string;
+  senderId: string;
+  senderNickname: string;
+  senderAvatarColor: string;
+  body: string;
+  isQuickPing: boolean;
+  createdAt: string;
+}
+
+export interface HeadToHeadSummary {
+  p1Id: string;
+  p2Id: string;
+  totalPlayed: number;
+  p1Wins: number;
+  p2Wins: number;
+  draws: number;
+  p1Goals: number;
+  p2Goals: number;
+  p1WinProbPct: number;
+  p2WinProbPct: number;
+}
+
+export interface ArenaSearchResults {
+  players: Array<
+    Pick<
+      User,
+      | 'id'
+      | 'nickname'
+      | 'eaId'
+      | 'city'
+      | 'platform'
+      | 'eloRating'
+      | 'badge'
+      | 'avatarColor'
+      | 'avatarUrl'
+      | 'isReadyNow'
+    >
+  >;
+  tournaments: Array<
+    Pick<
+      Tournament,
+      | 'id'
+      | 'slug'
+      | 'title'
+      | 'status'
+      | 'format'
+      | 'monthLabel'
+      | 'participantCount'
+      | 'maxPlayers'
+    >
+  >;
 }
 
 export interface EaComplianceSummary {

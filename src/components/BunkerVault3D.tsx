@@ -4,7 +4,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as THREE from 'three';
-import { createBunkerScene } from './bunker3d/createBunkerScene';
+import {
+  createBunkerScene,
+  type BunkerQualityMode,
+  type WalkInTriggerOpts,
+} from './bunker3d/createBunkerScene';
 import {
   ArrowRight,
   Bot,
@@ -12,10 +16,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Crosshair,
   Film,
   Gamepad2,
+  Gauge,
   LayoutGrid,
+  Minus,
   Orbit,
+  Play,
+  Plus,
   Radio,
   Sparkles,
   Swords,
@@ -37,7 +46,6 @@ import { AutoVarDemoModal } from './AutoVarDemoModal';
 import { CapsuleGridPickerModal } from './CapsuleGridPickerModal';
 import { LiveChallengeBoard } from './LiveChallengeBoard';
 import { MatchRoomModal } from './MatchRoomModal';
-import { MonobankJarModal } from './MonobankJarModal';
 import { PlayerAvatar } from './PlayerAvatar';
 import { UaFlag } from './UaFlag';
 
@@ -141,6 +149,9 @@ export function BunkerVault3D({
   const videoTextureElRef = useRef<HTMLVideoElement | null>(null);
 
   const [viewMode, setViewMode] = useState<'3D' | 'MEDIA'>('3D');
+  const [qualityMode, setQualityMode] = useState<BunkerQualityMode>('AUTO');
+  const [resolvedQuality, setResolvedQuality] = useState<'ULTRA' | 'ECO'>('ECO');
+  const [qualityLoaded, setQualityLoaded] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('VAULT_MACRO');
   const [podTierFocus, setPodTierFocus] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
@@ -151,18 +162,21 @@ export function BunkerVault3D({
     look: [number, number, number];
   } | null>(null);
 
-  // Orbit offset stored in ref so preset buttons & pod clicks always reset camera angle cleanly!
+  // Orbit & Zoom offsets stored in refs so preset buttons & pod clicks always reset camera angle cleanly!
   const orbitOffsetRef = useRef<{ yaw: number; pitch: number }>({ yaw: 0, pitch: 0 });
+  const zoomOffsetRef = useRef<number>(0);
 
   const [participants, setParticipants] = useState<Participant[]>(openParticipants);
   const [jar, setJar] = useState<JarState>(initialJar);
   const [readyPlayers, setReadyPlayers] = useState<ReadyPlayerEntry[]>(initialReadyPlayers);
   const [isReadyNow, setIsReadyNow] = useState<boolean>(Boolean(currentUser?.isReadyNow));
-  const [jarModalOpen, setJarModalOpen] = useState(false);
   const [modalMatch, setModalMatch] = useState<Match | null>(null);
   const [autoVarDemoOpen, setAutoVarDemoOpen] = useState(false);
   const [capsuleGridOpen, setCapsuleGridOpen] = useState(false);
   const focusPodRef = useRef<((slot: number) => void) | null>(null);
+  const triggerWalkInRef = useRef<((slot: number, opts?: WalkInTriggerOpts) => void) | null>(null);
+  const knownOccupiedSlotsRef = useRef<Set<number> | null>(null);
+  const [walkInBanner, setWalkInBanner] = useState<{ slot: number; nickname: string; tier: number } | null>(null);
 
   // Express 15-sec slot claim state for unauthenticated visitors
   const [fastEaId, setFastEaId] = useState('');
@@ -233,6 +247,7 @@ export function BunkerVault3D({
 
   useEffect(() => {
     orbitOffsetRef.current = { yaw: 0, pitch: 0 };
+    zoomOffsetRef.current = 0;
     if (cameraPreset === 'POD_POV' && customPodCam) {
       targetCamRef.current = {
         pos: new THREE.Vector3(...customPodCam.pos),
@@ -259,6 +274,56 @@ export function BunkerVault3D({
     };
   }, [cameraPreset, customPodCam, podTierFocus]);
 
+  useEffect(() => {
+    setIsReadyNow(Boolean(currentUser?.isReadyNow));
+  }, [currentUser?.isReadyNow]);
+
+  useEffect(() => {
+    const onReadyChanged = (ev: Event) => {
+      const custom = ev as CustomEvent<{ isReady?: boolean }>;
+      if (typeof custom.detail?.isReady === 'boolean') {
+        setIsReadyNow(custom.detail.isReady);
+      }
+      void refreshLiveState();
+    };
+    window.addEventListener('bunker:ready-changed', onReadyChanged);
+    return () => window.removeEventListener('bunker:ready-changed', onReadyChanged);
+  }, [refreshLiveState]);
+
+  // Laptop / PC Keyboard shortcuts for 3D camera presets (1-5) and Escape
+  useEffect(() => {
+    if (viewMode !== '3D') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const map: Record<string, Exclude<CameraPresetId, 'POD_POV'>> = {
+        '1': 'VAULT_MACRO',
+        '2': 'DUEL_STAGE',
+        '3': 'CYBER_PODS',
+        '4': 'ZSU_VIP',
+        '5': 'AUTOVAR_BAY',
+      };
+      const target = map[e.key];
+      if (target) {
+        orbitOffsetRef.current = { yaw: 0, pitch: 0 };
+        zoomOffsetRef.current = 0;
+        setSelectedSlot(null);
+        setHoveredLandmark(null);
+        setHoveredSlot(null);
+        if (target === 'CYBER_PODS') setPodTierFocus(0);
+        setCameraPreset(target);
+      } else if (e.key === 'Escape' && selectedSlot) {
+        orbitOffsetRef.current = { yaw: 0, pitch: 0 };
+        zoomOffsetRef.current = 0;
+        setSelectedSlot(null);
+        setCameraPreset('CYBER_PODS');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewMode, selectedSlot]);
+
   const participantBySlotRef = useRef(participantBySlot);
   participantBySlotRef.current = participantBySlot;
 
@@ -271,11 +336,36 @@ export function BunkerVault3D({
   const featuredMatchRef = useRef(featuredMatch);
   featuredMatchRef.current = featuredMatch;
 
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('bunker_3d_quality');
+      if (saved === 'AUTO' || saved === 'ULTRA' || saved === 'ECO') {
+        setQualityMode(saved);
+      }
+    } catch {
+      // ignore storage access errors
+    }
+    setQualityLoaded(true);
+  }, []);
+
+  const cycleQualityMode = useCallback(() => {
+    setQualityMode((prev) => {
+      const next: BunkerQualityMode =
+        prev === 'AUTO' ? 'ULTRA' : prev === 'ULTRA' ? 'ECO' : 'AUTO';
+      try {
+        window.localStorage.setItem('bunker_3d_quality', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   // ==========================================================================
   // THREE.JS SCULPTED PHOTOREALISTIC BUNKER 1v1 ENGINE (PBR + SHADOWS + BLOOM)
   // ==========================================================================
   useEffect(() => {
-    if (viewMode !== '3D') return;
+    if (viewMode !== '3D' || !qualityLoaded) return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -283,6 +373,8 @@ export function BunkerVault3D({
       container,
       videoEl: videoTextureElRef.current,
       maxSlots,
+      qualityMode,
+      onResolvedQuality: setResolvedQuality,
       initialCamera: {
         pos: targetCamRef.current.pos.clone(),
         look: targetCamRef.current.look.clone(),
@@ -294,11 +386,16 @@ export function BunkerVault3D({
       getCameraGoal: () => targetCamRef.current,
       getSelectedSlot: () => selectedSlotRef.current,
       orbitOffset: orbitOffsetRef,
+      zoomOffset: zoomOffsetRef,
       onHoverSlot: setHoveredSlot,
       onHoverLandmark: setHoveredLandmark,
       onRegisterFocusPod: (fn) => {
         focusPodRef.current = fn;
       },
+      onRegisterTriggerWalkIn: (fn) => {
+        triggerWalkInRef.current = fn;
+      },
+      onWalkInStatus: setWalkInBanner,
       onSelectPod: (slot, pos, look) => {
         setHoveredSlot(null);
         setHoveredLandmark(null);
@@ -314,7 +411,52 @@ export function BunkerVault3D({
         setCameraPreset(preset);
       },
     });
-  }, [viewMode, maxSlots]);
+  }, [viewMode, maxSlots, qualityMode, qualityLoaded]);
+
+  // Ambient living-arena walk-out on initial load + automatic walk-in on remote SSE pod bookings!
+  useEffect(() => {
+    if (viewMode !== '3D') return;
+    if (knownOccupiedSlotsRef.current === null) {
+      const initSet = new Set<number>();
+      participants.forEach((p, idx) => {
+        initSet.add(p.slotNumber || idx + 1);
+      });
+      knownOccupiedSlotsRef.current = initSet;
+      const candidate =
+        participants.find((p) => (p.slotNumber || 0) <= 52) ?? participants[participants.length - 1];
+      if (candidate) {
+        const slot = candidate.slotNumber || 1;
+        const timer = window.setTimeout(() => {
+          triggerWalkInRef.current?.(slot, {
+            nickname: candidate.nickname,
+            isClub: candidate.badge === 'BROTHERS_CLUB',
+            followCamera: false,
+          });
+        }, 850);
+        return () => window.clearTimeout(timer);
+      }
+      return;
+    }
+
+    const prevSet = knownOccupiedSlotsRef.current;
+    const newlyBooked: Array<{ slot: number; p: Participant }> = [];
+    participants.forEach((p, idx) => {
+      const s = p.slotNumber || idx + 1;
+      if (!prevSet.has(s)) {
+        prevSet.add(s);
+        newlyBooked.push({ slot: s, p });
+      }
+    });
+    if (newlyBooked.length > 0 && newlyBooked.length <= 4) {
+      newlyBooked.slice(0, 2).forEach(({ slot, p }) => {
+        triggerWalkInRef.current?.(slot, {
+          nickname: p.nickname,
+          isClub: p.badge === 'BROTHERS_CLUB',
+          followCamera: false,
+        });
+      });
+    }
+  }, [participants, viewMode]);
 
   // ==========================================================================
   // INTERACTIVE ACTIONS (BOOK POD, FAST REGISTER, READY RADAR)
@@ -334,12 +476,21 @@ export function BunkerVault3D({
         setBookingMsg({ type: 'err', text: data.error || 'Помилка бронювання капсули' });
         return;
       }
+      knownOccupiedSlotsRef.current?.add(slotNum);
       setBookingMsg({
         type: 'ok',
         text: `Кібер-капсулу #${formatPodNumber(slotNum)} закріплено за ${data.participant.nickname}!`,
       });
       await refreshLiveState();
       router.refresh();
+      setSelectedSlot(null);
+      triggerWalkInRef.current?.(slotNum, {
+        nickname: data.participant?.nickname || currentUser?.nickname,
+        isClub:
+          data.participant?.badge === 'BROTHERS_CLUB' ||
+          currentUser?.badge === 'BROTHERS_CLUB',
+        followCamera: true,
+      });
     } finally {
       setBookingBusy(false);
     }
@@ -380,12 +531,19 @@ export function BunkerVault3D({
         return;
       }
 
+      knownOccupiedSlotsRef.current?.add(slotNum);
       setBookingMsg({
         type: 'ok',
         text: `Вітаємо в Бункері! Капсулу #${formatPodNumber(slotNum)} заброньовано!`,
       });
       await refreshLiveState();
       router.refresh();
+      setSelectedSlot(null);
+      triggerWalkInRef.current?.(slotNum, {
+        nickname: bookData.participant?.nickname || fastEaId,
+        isClub: /^BRS_/i.test(fastEaId),
+        followCamera: true,
+      });
     } finally {
       setBookingBusy(false);
     }
@@ -414,8 +572,14 @@ export function BunkerVault3D({
       });
       const data = await res.json();
       if (res.ok) {
-        setIsReadyNow(Boolean(data.isReadyNow));
+        const nextReady = Boolean(data.isReadyNow);
+        setIsReadyNow(nextReady);
         if (data.readyPlayers) setReadyPlayers(data.readyPlayers);
+        window.dispatchEvent(
+          new CustomEvent('bunker:ready-changed', {
+            detail: { isReady: nextReady },
+          })
+        );
       }
     } finally {
       setReadyBusy(false);
@@ -591,8 +755,32 @@ export function BunkerVault3D({
               </div>
             </div>
 
-            {/* Right: Live Ready Toggle + Live Monobank ZSU Pill */}
+            {/* Right: 3D Graphics RAM Mode + Live Ready Toggle + Live Monobank ZSU Pill */}
             <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {viewMode === '3D' && (
+                <button
+                  type="button"
+                  onClick={cycleQualityMode}
+                  title="Режим 3D-графіки: Авто адаптується під ОЗП та GPU, Еко економить оперативну пам’ять, Ультра вмикає повне сяйво Bloom"
+                  className={`rounded-full px-2 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold md:backdrop-blur-2xl border transition flex items-center gap-1 sm:gap-1.5 shadow-xl ${
+                    qualityMode === 'ULTRA'
+                      ? 'bg-amber-400/20 text-amber-200 border-amber-400/45 hover:bg-amber-400/30'
+                      : qualityMode === 'ECO'
+                        ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/45 hover:bg-emerald-400/30'
+                        : 'bg-[#050811]/95 md:bg-[#050811]/85 text-sky-200 border-sky-400/35 hover:border-sky-300'
+                  }`}
+                >
+                  <Gauge className="h-3.5 w-3.5 shrink-0" />
+                  <span className="sr-only sm:not-sr-only">
+                    {qualityMode === 'AUTO'
+                      ? `Графіка: Авто (${resolvedQuality === 'ECO' ? 'Еко RAM' : 'Ультра'})`
+                      : qualityMode === 'ULTRA'
+                        ? 'Графіка: Ультра'
+                        : 'Графіка: Еко RAM'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={readyBusy}
@@ -618,7 +806,7 @@ export function BunkerVault3D({
 
               <button
                 type="button"
-                onClick={() => setJarModalOpen(true)}
+                onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
                 className="rounded-full border border-amber-400/40 bg-[#050811]/95 md:bg-[#050811]/90 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold text-white md:backdrop-blur-2xl transition hover:border-amber-300 flex items-center gap-1.5 sm:gap-2 shadow-xl"
               >
                 <UaFlag className="h-3 w-4 shrink-0" />
@@ -629,6 +817,16 @@ export function BunkerVault3D({
               </button>
             </div>
           </div>
+
+          {/* LIVE 3D WALK-IN BROADCAST TOAST */}
+          {viewMode === '3D' && walkInBanner && (
+            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-16 sm:top-20 z-20 max-w-[92vw] rounded-full border border-amber-400/55 bg-[#060913]/95 px-4 py-1.5 text-[11px] sm:text-xs font-extrabold text-amber-200 shadow-2xl md:backdrop-blur-xl flex items-center gap-2 truncate">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+              <span className="truncate">
+                {walkInBanner.nickname} виходить у зал → Капсула #{formatPodNumber(walkInBanner.slot)} (Ярус {walkInBanner.tier})
+              </span>
+            </div>
+          )}
 
           {/* CONTEXTUAL FLOATING CARD FOR ZSU TROPHY SHRINE OR AI AUTO-VAR BAY */}
           {viewMode === '3D' && !selectedSlot && cameraPreset === 'ZSU_VIP' && (
@@ -644,7 +842,7 @@ export function BunkerVault3D({
               </p>
               <button
                 type="button"
-                onClick={() => setJarModalOpen(true)}
+                onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
                 className="w-full rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] py-2 sm:py-2.5 text-xs font-black text-[#050811]"
               >
                 Поповнити Банку / QR-код →
@@ -795,12 +993,33 @@ export function BunkerVault3D({
                         </div>
                       </div>
                     </div>
-                    <Link
-                      href={`/players/${encodeURIComponent(selectedOccupant.nickname)}`}
-                      className="block w-full rounded-full bg-white/10 hover:bg-white/15 border border-white/15 py-2 sm:py-2.5 text-center text-xs font-extrabold text-white transition"
-                    >
-                      Відкрити Паспорт Гравця →
-                    </Link>
+                    <div className="space-y-2">
+                      <Link
+                        href={`/players/${encodeURIComponent(selectedOccupant.nickname)}`}
+                        className="block w-full rounded-full bg-white/10 hover:bg-white/15 border border-white/15 py-2 sm:py-2.5 text-center text-xs font-extrabold text-white transition"
+                      >
+                        Відкрити Паспорт Гравця →
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const slot = selectedSlot;
+                          const nick = selectedOccupant.nickname;
+                          const isClub = selectedOccupant.badge === 'BROTHERS_CLUB';
+                          orbitOffsetRef.current = { yaw: 0, pitch: 0 };
+                          setSelectedSlot(null);
+                          triggerWalkInRef.current?.(slot, {
+                            nickname: nick,
+                            isClub,
+                            followCamera: true,
+                          });
+                        }}
+                        className="w-full rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 py-2 text-xs font-extrabold text-amber-200 transition inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Play className="h-3.5 w-3.5 shrink-0" />
+                        <span>Показати вихід гравця на місце</span>
+                      </button>
+                    </div>
                   </>
                 ) : (
                   <>
@@ -1027,6 +1246,7 @@ export function BunkerVault3D({
                       type="button"
                       onClick={() => {
                         orbitOffsetRef.current = { yaw: 0, pitch: 0 };
+                        zoomOffsetRef.current = 0;
                         setHoveredLandmark(null);
                         setHoveredSlot(null);
                         setViewMode('3D');
@@ -1048,6 +1268,42 @@ export function BunkerVault3D({
                     </button>
                   );
                 })}
+                {myBookedParticipant && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('3D');
+                      setTimeout(() => focusPodRef.current?.(myBookedParticipant.slotNumber), 30);
+                    }}
+                    title="Перелетіти 3D-камерою до моєї капсули"
+                    className="shrink-0 rounded-full px-2.5 sm:px-3 py-1.5 sm:py-2 text-[10.5px] sm:text-xs font-extrabold bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-400/40 text-emerald-200 inline-flex items-center gap-1 transition"
+                  >
+                    <Crosshair className="h-3.5 w-3.5 shrink-0" />
+                    <span>#{formatPodNumber(myBookedParticipant.slotNumber)}</span>
+                  </button>
+                )}
+                <div className="hidden sm:flex items-center gap-0.5 pl-1 border-l border-white/10">
+                  <button
+                    type="button"
+                    aria-label="Наблизити 3D-камеру"
+                    onClick={() => {
+                      zoomOffsetRef.current = Math.max(-12, zoomOffsetRef.current - 4);
+                    }}
+                    className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/15 text-slate-200 flex items-center justify-center"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Віддалити 3D-камеру"
+                    onClick={() => {
+                      zoomOffsetRef.current = Math.min(14, zoomOffsetRef.current + 4);
+                    }}
+                    className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/15 text-slate-200 flex items-center justify-center"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1247,10 +1503,10 @@ export function BunkerVault3D({
               </p>
               <button
                 type="button"
-                onClick={() => setJarModalOpen(true)}
+                onClick={() => window.dispatchEvent(new CustomEvent('bunker:open-jar'))}
                 className="w-full rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] py-3 text-xs font-black text-[#050811] shadow-lg transition hover:brightness-110"
               >
-                Відкрити Живу Банку & QR-код →
+                Відкрити Живу Банку &amp; QR-код →
               </button>
             </div>
           </div>
@@ -1258,67 +1514,55 @@ export function BunkerVault3D({
           <div className="lg:col-span-3 rounded-[30px] border border-white/15 bg-[#080C18] p-6 flex flex-col justify-between gap-4 shadow-2xl">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
-                  <Radio className="h-4 w-4 animate-pulse" />
-                  <span>Хто біля консолі</span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+                  <Swords className="h-4 w-4" />
+                  <span>Live Табло Матчів</span>
                 </span>
-                <span className="rounded-full bg-emerald-400/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
-                  {readyPlayers.length} ONLINE
+                <span className="rounded-full bg-[#FF5C39]/20 border border-[#FF5C39]/35 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#FF7A5C]">
+                  {tickerMatches.length} МАТЧІВ
                 </span>
               </div>
 
-              <div className="space-y-2.5">
-                {readyPlayers.slice(0, 3).map((rp) => (
-                  <Link
-                    key={rp.userId}
-                    href={`/players/${encodeURIComponent(rp.nickname)}`}
-                    className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 hover:border-amber-400/40 transition"
+              <div className="space-y-2">
+                {tickerMatches.slice(0, 4).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setModalMatch(m)}
+                    className="w-full rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 hover:border-amber-400/40 px-3 py-2.5 flex items-center justify-between gap-2 text-left transition"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <PlayerAvatar
-                        nickname={rp.nickname}
-                        badge={rp.badge}
-                        eloRating={rp.eloRating}
-                        isReadyNow
-                        size="sm"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold text-white truncate">
-                          {rp.nickname}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-400 truncate">
-                          {rp.platform} • ELO {rp.eloRating}
-                        </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-mono text-slate-400 truncate">
+                        {m.playoffRound || `Тур ${m.roundNumber}`} • {m.seriesFormat}
+                      </div>
+                      <div className="text-xs font-extrabold text-white truncate">
+                        {m.player1?.nickname || 'TBA'} vs {m.player2?.nickname || 'TBA'}
                       </div>
                     </div>
-                    <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
-                      ГОТОВИЙ
+                    <span
+                      className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-black shrink-0 ${
+                        m.status === 'COMPLETED'
+                          ? 'bg-emerald-400/15 text-emerald-300'
+                          : m.status === 'DISPUTED'
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : 'bg-amber-400/20 text-amber-300'
+                      }`}
+                    >
+                      {m.score1 !== null && m.score2 !== null
+                        ? `${m.score1}:${m.score2}`
+                        : 'LIVE'}
                     </span>
-                  </Link>
+                  </button>
                 ))}
               </div>
             </div>
 
-            <div className="border-t border-white/10 pt-3 space-y-2">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
-                Гарячі матчі арени
-              </div>
-              {tickerMatches.slice(0, 2).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setModalMatch(m)}
-                  className="w-full rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 px-3 py-2 flex items-center justify-between text-xs transition"
-                >
-                  <span className="font-bold text-white truncate">
-                    {m.player1?.nickname} vs {m.player2?.nickname}
-                  </span>
-                  <span className="font-mono font-black text-amber-300 shrink-0 ml-2">
-                    {m.score1 !== null ? `${m.score1}:${m.score2}` : 'LIVE'}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <a
+              href="#console-radar"
+              className="w-full rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 py-2.5 text-center text-xs font-extrabold text-white transition"
+            >
+              До радару «Біля консолі ({readyPlayers.length})» ↓
+            </a>
           </div>
         </div>
 
@@ -1408,13 +1652,6 @@ export function BunkerVault3D({
           </div>
         </div>
       </section>
-
-      <MonobankJarModal
-        isOpen={jarModalOpen}
-        onClose={() => setJarModalOpen(false)}
-        jar={jar}
-        currentUser={currentUser}
-      />
 
       <MatchRoomModal
         match={modalMatch}

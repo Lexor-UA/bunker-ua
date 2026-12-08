@@ -11,6 +11,7 @@ import {
   Lock,
   Send,
   Settings,
+  Swords,
 } from 'lucide-react';
 import {
   EUROPEAN_CITIES,
@@ -80,11 +81,18 @@ export function PlayerPassportActions({
   const [copiedField, setCopiedField] = useState<'ea' | 'invite' | null>(null);
   const [editOpen, setEditOpen] = useState(false);
 
+  const isPrivileged =
+    currentUser?.role === 'ADMIN' ||
+    currentUser?.role === 'OWNER' ||
+    currentUser?.role === 'REFEREE';
   const canEditProfile = Boolean(
-    player &&
-      currentUser &&
-      (currentUser.id === player.id || currentUser.role === 'ADMIN')
+    player && currentUser && (currentUser.id === player.id || isPrivileged)
   );
+  const canDirectChallenge = Boolean(
+    player && currentUser && currentUser.id !== player.id
+  );
+  const [challengeSent, setChallengeSent] = useState<'ok' | 'err' | null>(null);
+  const [challengeBusy, setChallengeBusy] = useState(false);
 
   const [fullName, setFullName] = useState(player?.fullName ?? '');
   const [city, setCity] = useState(player?.city ?? 'Київ');
@@ -186,6 +194,32 @@ export function PlayerPassportActions({
       }, 500);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleDirectChallenge() {
+    if (!player || challengeBusy) return;
+    setChallengeBusy(true);
+    setChallengeSent(null);
+    try {
+      const res = await fetch('/api/challenges', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          platform:
+            currentUser?.platform === player.platform ? player.platform : 'ANY',
+          gameMode: 'ULTIMATE_TEAM',
+          isRanked: true,
+          seriesFormat: 'BO1',
+          targetOpponentId: player.id,
+          note: `Прямий виклик 1v1 для ${player.nickname} з паспорта гравця`,
+        }),
+      });
+      setChallengeSent(res.ok ? 'ok' : 'err');
+      router.refresh();
+    } finally {
+      setChallengeBusy(false);
     }
   }
 
@@ -291,23 +325,44 @@ export function PlayerPassportActions({
           </div>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => copyText(quickInviteMessage, 'invite')}
-          className="w-full py-2.5 px-4 rounded-full bg-white/[0.07] hover:bg-white hover:text-[#09090B] border border-white/15 text-xs font-extrabold text-white inline-flex items-center justify-center gap-2 transition-colors"
-        >
-          {copiedField === 'invite' ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-pitch" />
-              <span>Текст виклику 1v1 скопійовано!</span>
-            </>
-          ) : (
-            <>
-              <Send className="w-3.5 h-3.5 text-sky-300" />
-              <span>Скопіювати виклик на матч у Telegram</span>
-            </>
+        <div className="space-y-2">
+          {canDirectChallenge && (
+            <button
+              type="button"
+              disabled={challengeBusy}
+              onClick={handleDirectChallenge}
+              className="w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#05070E] text-xs font-black inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all shadow-md"
+            >
+              <Swords className="w-3.5 h-3.5" />
+              <span>
+                {challengeBusy
+                  ? 'Надсилаємо виклик...'
+                  : challengeSent === 'ok'
+                    ? '✓ Виклик надіслано (у стрічці дуелей)'
+                    : challengeSent === 'err'
+                      ? 'Вже є активний виклик — перевірте Пульт'
+                      : `Кинути прямий виклик 1v1 (${player?.nickname})`}
+              </span>
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={() => copyText(quickInviteMessage, 'invite')}
+            className="w-full py-2.5 px-4 rounded-full bg-white/[0.07] hover:bg-white hover:text-[#09090B] border border-white/15 text-xs font-extrabold text-white inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            {copiedField === 'invite' ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-pitch" />
+                <span>Текст виклику 1v1 скопійовано!</span>
+              </>
+            ) : (
+              <>
+                <Send className="w-3.5 h-3.5 text-sky-300" />
+                <span>Скопіювати виклик на матч у Telegram</span>
+              </>
+            )}
+          </button>
+        </div>
       )}
 
       {copiedField === 'ea' && (

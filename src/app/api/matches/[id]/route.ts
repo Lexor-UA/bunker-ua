@@ -3,25 +3,39 @@ import { getCurrentUser, isPrivilegedRole } from '@/lib/session';
 import {
   awardTechnicalWin,
   checkInMatch,
+  computeHeadToHead,
   confirmPendingMatch,
   disputeMatch,
   getMatchById,
+  listMatchMessages,
+  postMatchMessage,
   submitMatchResult,
   type SubmitTelemetryInput,
 } from '@/lib/tournament-engine';
 
 export const runtime = 'nodejs';
 
+function buildMatchPayload(id: string) {
+  const match = getMatchById(id);
+  if (!match) return null;
+  const messages = listMatchMessages(id);
+  const h2h =
+    match.player1Id && match.player2Id
+      ? computeHeadToHead(match.player1Id, match.player2Id)
+      : null;
+  return { match, messages, h2h };
+}
+
 export async function GET(
   _req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const match = getMatchById(id);
-  if (!match) {
+  const payload = buildMatchPayload(id);
+  if (!payload) {
     return NextResponse.json({ error: 'Матч не знайдено.' }, { status: 404 });
   }
-  return NextResponse.json({ ok: true, match });
+  return NextResponse.json({ ok: true, ...payload });
 }
 
 export async function POST(
@@ -78,14 +92,12 @@ export async function POST(
         telemetry,
       });
 
-      const updated = getMatchById(id);
-      return NextResponse.json({ ok: true, match: updated });
+      return NextResponse.json({ ok: true, ...buildMatchPayload(id) });
     }
 
     if (action === 'confirm_score') {
       confirmPendingMatch(id, user);
-      const updated = getMatchById(id);
-      return NextResponse.json({ ok: true, match: updated });
+      return NextResponse.json({ ok: true, ...buildMatchPayload(id) });
     }
 
     if (action === 'dispute') {
@@ -97,14 +109,22 @@ export async function POST(
           ? String(body.disputeImageUrl)
           : null,
       });
-      const updated = getMatchById(id);
-      return NextResponse.json({ ok: true, match: updated });
+      return NextResponse.json({ ok: true, ...buildMatchPayload(id) });
     }
 
     if (action === 'check_in') {
       checkInMatch(id, user);
-      const updated = getMatchById(id);
-      return NextResponse.json({ ok: true, match: updated });
+      return NextResponse.json({ ok: true, ...buildMatchPayload(id) });
+    }
+
+    if (action === 'send_message') {
+      postMatchMessage({
+        matchId: id,
+        actor: user,
+        body: String(body.text || ''),
+        isQuickPing: Boolean(body.isQuickPing),
+      });
+      return NextResponse.json({ ok: true, ...buildMatchPayload(id) });
     }
 
     if (action === 'technical_win') {
@@ -115,8 +135,7 @@ export async function POST(
         actor: user,
         reason: body.reason ? String(body.reason) : undefined,
       });
-      const updated = getMatchById(id);
-      return NextResponse.json({ ok: true, match: updated });
+      return NextResponse.json({ ok: true, ...buildMatchPayload(id) });
     }
 
     return NextResponse.json(

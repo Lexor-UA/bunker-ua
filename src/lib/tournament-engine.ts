@@ -18,13 +18,16 @@ import { getActiveReadyMap, isPrivilegedRole, mapUserRow } from './session';
 import type {
   AiArbiterVerdict,
   AiVerificationStatus,
+  ArenaSearchResults,
   ClubPoolType,
   CupType,
   EaComplianceSummary,
   GameMode,
   GroupStandingRow,
+  HeadToHeadSummary,
   Match,
   MatchGame,
+  MatchMessage,
   MatchPlayerInfo,
   MatchStage,
   MatchStatus,
@@ -1812,8 +1815,10 @@ function applyMatchStatsDeltaToUsers(
   score1: number,
   score2: number,
   direction: 1 | -1,
-  kFactor = 24
-) {
+  kFactor = 24,
+  actualGoals1 = score1,
+  actualGoals2 = score2
+): number {
   const db = getDb();
   const p1W = (score1 > score2 ? 1 : 0) * direction;
   const p1D = (score1 === score2 ? 1 : 0) * direction;
@@ -1852,8 +1857,8 @@ function applyMatchStatsDeltaToUsers(
     p1W,
     p1D,
     p1L,
-    score1 * direction,
-    score2 * direction,
+    actualGoals1 * direction,
+    actualGoals2 * direction,
     delta1,
     p1Id
   );
@@ -1861,11 +1866,12 @@ function applyMatchStatsDeltaToUsers(
     p2W,
     p2D,
     p2L,
-    score2 * direction,
-    score1 * direction,
+    actualGoals2 * direction,
+    actualGoals1 * direction,
     delta2,
     p2Id
   );
+  return delta1;
 }
 
 function updateUserTelemetryAverage(
@@ -1955,6 +1961,7 @@ export function submitMatchResult(params: {
   proofImageUrl?: string | null;
   adminNote?: string | null;
   instantConfirm?: boolean;
+  isTechnicalForfeit?: boolean;
   telemetry?: SubmitTelemetryInput;
 }) {
   const db = getDb();
@@ -1969,6 +1976,7 @@ export function submitMatchResult(params: {
     proofImageUrl = null,
     adminNote = null,
     instantConfirm = false,
+    isTechnicalForfeit = false,
     telemetry,
   } = params;
 
@@ -2095,30 +2103,46 @@ export function submitMatchResult(params: {
       );
     }
 
-    // Обчислюємо підсумковий рахунок серії (для BO3/BO5 — кількість виграних ігор, якщо зіграно >=2 ігор; або прямий рахунок)
+    // Обчислюємо підсумковий рахунок серії (для BO3/BO5 — завжди рахуємо перемоги в іграх серії + реальні голи!)
     let finalS1 = score1;
     let finalS2 = score2;
+    let totalGoals1 = score1;
+    let totalGoals2 = score2;
     let finalPen1 = penalties1;
     let finalPen2 = penalties2;
     let seriesDecided = true;
 
-    if ((seriesFmt === 'BO3' || seriesFmt === 'BO5') && gameNumber >= 1) {
+    if (seriesFmt === 'BO3' || seriesFmt === 'BO5') {
       const targetWins = seriesFmt === 'BO5' ? 3 : 2;
-      const allGames = db
-        .prepare(
-          'SELECT * FROM match_games WHERE match_id = ? ORDER BY game_number ASC'
-        )
-        .all(matchId);
+      if (isTechnicalForfeit) {
+        finalS1 = score1 > score2 ? targetWins : 0;
+        finalS2 = score2 > score1 ? targetWins : 0;
+        totalGoals1 = score1;
+        totalGoals2 = score2;
+        finalPen1 = null;
+        finalPen2 = null;
+        seriesDecided = true;
+      } else {
+        const allGames = db
+          .prepare(
+            'SELECT * FROM match_games WHERE match_id = ? ORDER BY game_number ASC'
+          )
+          .all(matchId);
 
-      if (allGames.length > 1 || gameNumber > 1) {
         let wins1 = 0;
         let wins2 = 0;
+        let goalsSum1 = 0;
+        let goalsSum2 = 0;
         for (const g of allGames) {
+          goalsSum1 += Number(g.p1_goals ?? 0);
+          goalsSum2 += Number(g.p2_goals ?? 0);
           if (String(g.winner_id) === p1Id) wins1 += 1;
           else if (String(g.winner_id) === p2Id) wins2 += 1;
         }
         finalS1 = wins1;
         finalS2 = wins2;
+        totalGoals1 = goalsSum1;
+        totalGoals2 = goalsSum2;
         finalPen1 = null;
         finalPen2 = null;
         seriesDecided = wins1 >= targetWins || wins2 >= targetWins;
@@ -2178,13 +2202,26 @@ export function submitMatchResult(params: {
     const kFactor = stage === 'PLAYOFF' ? 32 : 24;
 
     if (wasCompleted) {
+      const prevGames = db
+        .prepare('SELECT p1_goals, p2_goals FROM match_games WHERE match_id = ?')
+        .all(matchId);
+      const prevGoals1 =
+        prevGames.length > 0
+          ? prevGames.reduce((acc, g) => acc + Number(g.p1_goals ?? 0), 0)
+          : Number(row.score1);
+      const prevGoals2 =
+        prevGames.length > 0
+          ? prevGames.reduce((acc, g) => acc + Number(g.p2_goals ?? 0), 0)
+          : Number(row.score2);
       applyMatchStatsDeltaToUsers(
         p1Id,
         p2Id,
         Number(row.score1),
         Number(row.score2),
         -1,
-        kFactor
+        kFactor,
+        prevGoals1,
+        prevGoals2
       );
     }
 
@@ -2219,7 +2256,16 @@ export function submitMatchResult(params: {
         matchId
       );
 
-      applyMatchStatsDeltaToUsers(p1Id, p2Id, finalS1, finalS2, 1, kFactor);
+      applyMatchStatsDeltaToUsers(
+        p1Id,
+        p2Id,
+        finalS1,
+        finalS2,
+        1,
+        kFactor,
+        totalGoals1,
+        totalGoals2
+      );
 
       if (stage === 'PLAYOFF') {
         advancePlayoffWinnerAndLoser(row, winnerId, loserId);
@@ -2353,13 +2399,27 @@ export function confirmPendingMatch(matchId: string, actor: User) {
       matchId
     );
 
+    const gameTotals = db
+      .prepare('SELECT p1_goals, p2_goals FROM match_games WHERE match_id = ?')
+      .all(matchId);
+    const actualGoals1 =
+      gameTotals.length > 0
+        ? gameTotals.reduce((acc, g) => acc + Number(g.p1_goals ?? 0), 0)
+        : s1;
+    const actualGoals2 =
+      gameTotals.length > 0
+        ? gameTotals.reduce((acc, g) => acc + Number(g.p2_goals ?? 0), 0)
+        : s2;
+
     applyMatchStatsDeltaToUsers(
       p1Id,
       p2Id,
       s1,
       s2,
       1,
-      stage === 'PLAYOFF' ? 32 : 24
+      stage === 'PLAYOFF' ? 32 : 24,
+      actualGoals1,
+      actualGoals2
     );
 
     if (stage === 'PLAYOFF') {
@@ -2637,7 +2697,242 @@ export function listReadyPlayers(tournamentId?: string): ReadyPlayerEntry[] {
 }
 
 // ============================================================================
-// Live Open 1v1 Challenges ("Швидкий виклик 1v1 / Спаринг-Радар")
+// Head-to-Head Analytics & Match Room Coordination Chat
+// ============================================================================
+
+export function computeHeadToHead(p1Id: string, p2Id: string): HeadToHeadSummary {
+  const db = getDb();
+  const u1 = db
+    .prepare('SELECT elo_rating FROM users WHERE id = ?')
+    .get(p1Id) as { elo_rating: number } | undefined;
+  const u2 = db
+    .prepare('SELECT elo_rating FROM users WHERE id = ?')
+    .get(p2Id) as { elo_rating: number } | undefined;
+
+  const elo1 = Number(u1?.elo_rating ?? 1200);
+  const elo2 = Number(u2?.elo_rating ?? 1200);
+  const p1WinProbPct = Math.round((1 / (1 + Math.pow(10, (elo2 - elo1) / 400))) * 100);
+  const p2WinProbPct = 100 - p1WinProbPct;
+
+  let p1Wins = 0;
+  let p2Wins = 0;
+  let draws = 0;
+  let p1Goals = 0;
+  let p2Goals = 0;
+  let totalPlayed = 0;
+
+  const tMatches = db
+    .prepare(
+      `
+      SELECT player1_id, player2_id, score1, score2, winner_id
+      FROM matches
+      WHERE status = 'COMPLETED'
+        AND ((player1_id = ? AND player2_id = ?) OR (player1_id = ? AND player2_id = ?))
+    `
+    )
+    .all(p1Id, p2Id, p2Id, p1Id);
+
+  for (const m of tMatches) {
+    if (m.score1 === null || m.score2 === null) continue;
+    totalPlayed += 1;
+    const isDirect = String(m.player1_id) === p1Id;
+    const g1 = isDirect ? Number(m.score1) : Number(m.score2);
+    const g2 = isDirect ? Number(m.score2) : Number(m.score1);
+    p1Goals += g1;
+    p2Goals += g2;
+    if (m.winner_id === p1Id) p1Wins += 1;
+    else if (m.winner_id === p2Id) p2Wins += 1;
+    else if (g1 > g2) p1Wins += 1;
+    else if (g2 > g1) p2Wins += 1;
+    else draws += 1;
+  }
+
+  const duels = db
+    .prepare(
+      `
+      SELECT challenger_id, accepted_by_id, score1, score2, winner_id
+      FROM open_challenges
+      WHERE status = 'COMPLETED'
+        AND ((challenger_id = ? AND accepted_by_id = ?) OR (challenger_id = ? AND accepted_by_id = ?))
+    `
+    )
+    .all(p1Id, p2Id, p2Id, p1Id);
+
+  for (const d of duels) {
+    if (d.score1 === null || d.score2 === null) continue;
+    totalPlayed += 1;
+    const isDirect = String(d.challenger_id) === p1Id;
+    const g1 = isDirect ? Number(d.score1) : Number(d.score2);
+    const g2 = isDirect ? Number(d.score2) : Number(d.score1);
+    p1Goals += g1;
+    p2Goals += g2;
+    if (d.winner_id === p1Id) p1Wins += 1;
+    else if (d.winner_id === p2Id) p2Wins += 1;
+    else if (g1 > g2) p1Wins += 1;
+    else if (g2 > g1) p2Wins += 1;
+    else draws += 1;
+  }
+
+  return {
+    p1Id,
+    p2Id,
+    totalPlayed,
+    p1Wins,
+    p2Wins,
+    draws,
+    p1Goals,
+    p2Goals,
+    p1WinProbPct,
+    p2WinProbPct,
+  };
+}
+
+export function listMatchMessages(matchId: string): MatchMessage[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `
+      SELECT mm.*, u.nickname, u.avatar_color
+      FROM match_messages mm
+      JOIN users u ON u.id = mm.sender_id
+      WHERE mm.match_id = ?
+      ORDER BY mm.created_at ASC
+      LIMIT 30
+    `
+    )
+    .all(matchId);
+
+  return rows.map((r) => ({
+    id: String(r.id),
+    matchId: String(r.match_id),
+    senderId: String(r.sender_id),
+    senderNickname: String(r.nickname),
+    senderAvatarColor: String(r.avatar_color || '#00F59B'),
+    body: String(r.body),
+    isQuickPing: Boolean(Number(r.is_quick_ping ?? 0)),
+    createdAt: String(r.created_at),
+  }));
+}
+
+export function postMatchMessage(params: {
+  matchId: string;
+  actor: User;
+  body: string;
+  isQuickPing?: boolean;
+}): MatchMessage[] {
+  const db = getDb();
+  const cleanBody = params.body.trim().slice(0, 180);
+  if (!cleanBody) {
+    throw new Error('Введіть текст повідомлення.');
+  }
+
+  const row = db
+    .prepare('SELECT tournament_id, player1_id, player2_id FROM matches WHERE id = ?')
+    .get(params.matchId) as
+    | { tournament_id: string; player1_id: string | null; player2_id: string | null }
+    | undefined;
+
+  if (!row) {
+    throw new Error('Матч не знайдено.');
+  }
+
+  const isMember =
+    params.actor.id === row.player1_id ||
+    params.actor.id === row.player2_id ||
+    isPrivilegedRole(params.actor.role);
+  if (!isMember) {
+    throw new Error('Писати у кімнату матчу можуть лише його учасники або арбітр.');
+  }
+
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `
+    INSERT INTO match_messages (id, match_id, sender_id, body, is_quick_ping, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `
+  ).run(
+    uid('mmsg'),
+    params.matchId,
+    params.actor.id,
+    cleanBody,
+    params.isQuickPing ? 1 : 0,
+    nowIso
+  );
+
+  emitRealtimeEvent('match:update', {
+    tournamentId: String(row.tournament_id),
+    matchId: params.matchId,
+  });
+
+  return listMatchMessages(params.matchId);
+}
+
+export function searchArena(query: string): ArenaSearchResults {
+  const db = getDb();
+  const q = query.trim().toLowerCase();
+  const readyMap = getActiveReadyMap();
+
+  const playerRows = db
+    .prepare(
+      `
+      SELECT id, nickname, ea_id, city, platform, elo_rating, badge, avatar_color, avatar_url
+      FROM users
+      WHERE role = 'PLAYER'
+      ORDER BY elo_rating DESC, season_points DESC
+    `
+    )
+    .all();
+
+  const matchedPlayers = playerRows
+    .map((r) => ({
+      id: String(r.id),
+      nickname: String(r.nickname),
+      eaId: String(r.ea_id || ''),
+      city: String(r.city || 'Київ'),
+      platform: String(r.platform || 'PS5') as PlatformType,
+      eloRating: Number(r.elo_rating ?? 1200),
+      badge: String(r.badge || 'NONE') as UserBadge,
+      avatarColor: String(r.avatar_color || '#00F59B'),
+      avatarUrl: r.avatar_url ? String(r.avatar_url) : '',
+      isReadyNow: readyMap.has(String(r.id)),
+    }))
+    .filter((p) => {
+      if (!q) return true;
+      return (
+        p.nickname.toLowerCase().includes(q) ||
+        p.eaId.toLowerCase().includes(q) ||
+        p.city.toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => Number(b.isReadyNow) - Number(a.isReadyNow) || b.eloRating - a.eloRating)
+    .slice(0, 8);
+
+  const tournaments = listTournaments()
+    .filter((t) => {
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.subtitle.toLowerCase().includes(q) ||
+        t.monthLabel.toLowerCase().includes(q)
+      );
+    })
+    .slice(0, 4)
+    .map((t) => ({
+      id: t.id,
+      slug: t.slug,
+      title: t.title,
+      status: t.status,
+      format: t.format,
+      monthLabel: t.monthLabel,
+      participantCount: t.participantCount,
+      maxPlayers: t.maxPlayers,
+    }));
+
+  return { players: matchedPlayers, tournaments };
+}
+
+// ============================================================================
+// Live Open 1v1 Challenges ("Швидкі Дуелі 1v1: ELO Ladder & Спаринги")
 // ============================================================================
 
 function hydrateChallengeRow(row: Record<string, unknown>, db: ReturnType<typeof getDb>): OpenChallenge {
@@ -2671,27 +2966,46 @@ function hydrateChallengeRow(row: Record<string, unknown>, db: ReturnType<typeof
     eloMin: Number(row.elo_min ?? 1000),
     eloMax: Number(row.elo_max ?? 1900),
     note: String(row.note || ''),
-    status: String(row.status || 'OPEN') as 'OPEN' | 'ACCEPTED' | 'CANCELLED',
+    isRanked: row.is_ranked !== undefined ? Boolean(Number(row.is_ranked)) : true,
+    seriesFormat: row.series_format === 'BO3' ? 'BO3' : 'BO1',
+    targetOpponentId: row.target_opponent_id ? String(row.target_opponent_id) : null,
+    targetOpponent: row.target_opponent_id ? getUserSummary(String(row.target_opponent_id)) : null,
+    score1: row.score1 !== null && row.score1 !== undefined ? Number(row.score1) : null,
+    score2: row.score2 !== null && row.score2 !== undefined ? Number(row.score2) : null,
+    submittedById: row.submitted_by_id ? String(row.submitted_by_id) : null,
+    winnerId: row.winner_id ? String(row.winner_id) : null,
+    proofImageUrl: row.proof_image_url ? String(row.proof_image_url) : null,
+    eloDelta: row.elo_delta !== null && row.elo_delta !== undefined ? Number(row.elo_delta) : null,
+    completedAt: row.completed_at ? String(row.completed_at) : null,
+    status: String(row.status || 'OPEN') as OpenChallenge['status'],
     expiresAt: String(row.expires_at),
     createdAt: String(row.created_at),
   };
 }
 
-export function listOpenChallenges(limit = 12): OpenChallenge[] {
+export function listOpenChallenges(limit = 16): OpenChallenge[] {
   const db = getDb();
   const nowIso = new Date().toISOString();
+  const recentCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
   let rows = db
     .prepare(
       `
       SELECT * FROM open_challenges
-      WHERE status IN ('OPEN', 'ACCEPTED') AND expires_at > ?
+      WHERE (status IN ('OPEN', 'ACCEPTED', 'PENDING_CONFIRM') AND expires_at > ?)
+         OR (status = 'COMPLETED' AND completed_at > ?)
       ORDER BY
-        CASE status WHEN 'OPEN' THEN 0 ELSE 1 END ASC,
+        CASE status
+          WHEN 'PENDING_CONFIRM' THEN 0
+          WHEN 'ACCEPTED' THEN 1
+          WHEN 'OPEN' THEN 2
+          ELSE 3
+        END ASC,
         created_at DESC
       LIMIT ?
     `
     )
-    .all(nowIso, limit) as Array<Record<string, unknown>>;
+    .all(nowIso, recentCutoff, limit) as Array<Record<string, unknown>>;
 
   // Keep seeded sparring board active cleanly if demo seed rows expired
   if (rows.length === 0) {
@@ -2703,14 +3017,20 @@ export function listOpenChallenges(limit = 12): OpenChallenge[] {
       .prepare(
         `
         SELECT * FROM open_challenges
-        WHERE status IN ('OPEN', 'ACCEPTED') AND expires_at > ?
+        WHERE (status IN ('OPEN', 'ACCEPTED', 'PENDING_CONFIRM') AND expires_at > ?)
+           OR (status = 'COMPLETED' AND completed_at > ?)
         ORDER BY
-          CASE status WHEN 'OPEN' THEN 0 ELSE 1 END ASC,
+          CASE status
+            WHEN 'PENDING_CONFIRM' THEN 0
+            WHEN 'ACCEPTED' THEN 1
+            WHEN 'OPEN' THEN 2
+            ELSE 3
+          END ASC,
           created_at DESC
         LIMIT ?
       `
       )
-      .all(nowIso, limit) as Array<Record<string, unknown>>;
+      .all(nowIso, recentCutoff, limit) as Array<Record<string, unknown>>;
   }
 
   return rows.map((r) => hydrateChallengeRow(r, db));
@@ -2723,32 +3043,59 @@ export function createOpenChallenge(params: {
   eloMin?: number;
   eloMax?: number;
   note?: string;
+  isRanked?: boolean;
+  seriesFormat?: 'BO1' | 'BO3';
+  targetOpponentId?: string | null;
 }): OpenChallenge[] {
   const db = getDb();
   const nowIso = new Date().toISOString();
   const activeCount = db
     .prepare(
-      "SELECT COUNT(*) AS cnt FROM open_challenges WHERE challenger_id = ? AND status = 'OPEN' AND expires_at > ?"
+      "SELECT COUNT(*) AS cnt FROM open_challenges WHERE challenger_id = ? AND status IN ('OPEN', 'ACCEPTED', 'PENDING_CONFIRM') AND expires_at > ?"
     )
     .get(params.userId, nowIso) as { cnt: number };
 
-  if (Number(activeCount?.cnt ?? 0) >= 2) {
-    throw new Error('У вас вже є 2 активні відкриті виклики 1v1.');
+  if (Number(activeCount?.cnt ?? 0) >= 3) {
+    throw new Error('У вас вже є 3 активні виклики або незавершені дуелі 1v1.');
+  }
+
+  if (params.targetOpponentId && params.targetOpponentId === params.userId) {
+    throw new Error('Не можна кинути виклик самому собі.');
   }
 
   const id = uid('chl');
-  const expIso = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
-  const note = (params.note || '').trim().slice(0, 140) || 'Готовий зіграти 1v1 матч просто зараз!';
+  const expIso = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+  const isRanked = params.isRanked !== undefined ? Boolean(params.isRanked) : true;
+  const seriesFormat = params.seriesFormat === 'BO3' ? 'BO3' : 'BO1';
+  const note =
+    (params.note || '').trim().slice(0, 140) ||
+    (isRanked
+      ? `Рейтингова дуель 1v1 (${seriesFormat}) на ELO!`
+      : `Товариський спаринг 1v1 (${seriesFormat})`);
   const eloMin = Math.max(800, Math.min(2500, Number(params.eloMin ?? 1000)));
-  const eloMax = Math.max(eloMin, Math.min(2500, Number(params.eloMax ?? 1900)));
+  const eloMax = Math.max(eloMin, Math.min(2500, Number(params.eloMax ?? 2100)));
 
   db.prepare(
     `
     INSERT INTO open_challenges (
-      id, challenger_id, accepted_by_id, platform, game_mode, elo_min, elo_max, note, status, expires_at, created_at
-    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+      id, challenger_id, accepted_by_id, platform, game_mode, elo_min, elo_max, note,
+      is_ranked, series_format, target_opponent_id, status, expires_at, created_at
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
   `
-  ).run(id, params.userId, params.platform, params.gameMode, eloMin, eloMax, note, expIso, nowIso);
+  ).run(
+    id,
+    params.userId,
+    params.platform,
+    params.gameMode,
+    eloMin,
+    eloMax,
+    note,
+    isRanked ? 1 : 0,
+    seriesFormat,
+    params.targetOpponentId || null,
+    expIso,
+    nowIso
+  );
 
   emitRealtimeEvent('ready:update');
   return listOpenChallenges();
@@ -2771,9 +3118,149 @@ export function acceptOpenChallenge(params: {
   if (String(row.status) !== 'OPEN') {
     throw new Error('Цей виклик вже прийнято іншим гравцем або скасовано.');
   }
+  if (row.target_opponent_id && String(row.target_opponent_id) !== params.userId) {
+    throw new Error('Цей прямий виклик адресовано іншому гравцю.');
+  }
+  const extendedExp = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
   db.prepare(
-    "UPDATE open_challenges SET status = 'ACCEPTED', accepted_by_id = ? WHERE id = ?"
-  ).run(params.userId, params.challengeId);
+    "UPDATE open_challenges SET status = 'ACCEPTED', accepted_by_id = ?, expires_at = ? WHERE id = ?"
+  ).run(params.userId, extendedExp, params.challengeId);
+  emitRealtimeEvent('ready:update');
+  return listOpenChallenges();
+}
+
+export function submitChallengeScore(params: {
+  challengeId: string;
+  actor: User;
+  score1: number;
+  score2: number;
+  proofImageUrl?: string | null;
+}): OpenChallenge[] {
+  const db = getDb();
+  const { challengeId, actor, score1, score2, proofImageUrl = null } = params;
+  if (
+    !Number.isInteger(score1) ||
+    !Number.isInteger(score2) ||
+    score1 < 0 ||
+    score2 < 0 ||
+    score1 > 30 ||
+    score2 > 30
+  ) {
+    throw new Error('Вкажіть коректний рахунок дуелі (від 0 до 30).');
+  }
+
+  let storedProofUrl: string | null = null;
+  if (proofImageUrl && proofImageUrl.trim()) {
+    storedProofUrl = saveUploadedImage(proofImageUrl, 'matches').publicUrl;
+  }
+
+  runInTransaction(db, () => {
+    const row = db
+      .prepare('SELECT * FROM open_challenges WHERE id = ?')
+      .get(challengeId) as Record<string, unknown> | undefined;
+    if (!row) throw new Error('Дуель не знайдено.');
+
+    const chId = String(row.challenger_id);
+    const accId = row.accepted_by_id ? String(row.accepted_by_id) : null;
+    if (!accId) throw new Error('Спочатку хтось має прийняти виклик.');
+
+    const isAdmin = isPrivilegedRole(actor.role);
+    if (!isAdmin && actor.id !== chId && actor.id !== accId) {
+      throw new Error('Подати рахунок можуть лише учасники цієї дуелі.');
+    }
+    if (String(row.status) !== 'ACCEPTED' && String(row.status) !== 'PENDING_CONFIRM') {
+      throw new Error('Ця дуель вже завершена або скасована.');
+    }
+    if (Boolean(Number(row.is_ranked)) && row.series_format === 'BO3' && score1 === score2) {
+      throw new Error('У серії BO3 має бути переможець (вкажіть переможний рахунок).');
+    }
+
+    if (isAdmin) {
+      const winnerId = score1 > score2 ? chId : score2 > score1 ? accId : null;
+      const isRanked = Boolean(Number(row.is_ranked ?? 1));
+      const eloDelta = isRanked
+        ? applyMatchStatsDeltaToUsers(chId, accId, score1, score2, 1, 16)
+        : 0;
+      db.prepare(
+        `
+        UPDATE open_challenges
+        SET score1 = ?, score2 = ?, submitted_by_id = ?, winner_id = ?,
+            proof_image_url = COALESCE(?, proof_image_url),
+            elo_delta = ?, status = 'COMPLETED', completed_at = ?
+        WHERE id = ?
+      `
+      ).run(
+        score1,
+        score2,
+        actor.id,
+        winnerId,
+        storedProofUrl,
+        eloDelta,
+        new Date().toISOString(),
+        challengeId
+      );
+    } else {
+      db.prepare(
+        `
+        UPDATE open_challenges
+        SET score1 = ?, score2 = ?, submitted_by_id = ?,
+            proof_image_url = COALESCE(?, proof_image_url),
+            status = 'PENDING_CONFIRM'
+        WHERE id = ?
+      `
+      ).run(score1, score2, actor.id, storedProofUrl, challengeId);
+    }
+  });
+
+  emitRealtimeEvent('ready:update');
+  return listOpenChallenges();
+}
+
+export function confirmChallengeScore(params: {
+  challengeId: string;
+  actor: User;
+}): OpenChallenge[] {
+  const db = getDb();
+  runInTransaction(db, () => {
+    const row = db
+      .prepare('SELECT * FROM open_challenges WHERE id = ?')
+      .get(params.challengeId) as Record<string, unknown> | undefined;
+    if (!row) throw new Error('Дуель не знайдено.');
+    if (String(row.status) !== 'PENDING_CONFIRM') {
+      throw new Error('Ця дуель не очікує підтвердження.');
+    }
+
+    const chId = String(row.challenger_id);
+    const accId = row.accepted_by_id ? String(row.accepted_by_id) : null;
+    if (!accId) throw new Error('Суперник дуелі не визначений.');
+
+    const isAdmin = isPrivilegedRole(params.actor.role);
+    if (!isAdmin) {
+      if (params.actor.id !== chId && params.actor.id !== accId) {
+        throw new Error('Підтвердити рахунок може лише учасник дуелі.');
+      }
+      if (params.actor.id === String(row.submitted_by_id)) {
+        throw new Error('Очікується підтвердження від суперника.');
+      }
+    }
+
+    const s1 = Number(row.score1 ?? 0);
+    const s2 = Number(row.score2 ?? 0);
+    const winnerId = s1 > s2 ? chId : s2 > s1 ? accId : null;
+    const isRanked = Boolean(Number(row.is_ranked ?? 1));
+    const eloDelta = isRanked
+      ? applyMatchStatsDeltaToUsers(chId, accId, s1, s2, 1, 16)
+      : 0;
+
+    db.prepare(
+      `
+      UPDATE open_challenges
+      SET winner_id = ?, elo_delta = ?, status = 'COMPLETED', completed_at = ?
+      WHERE id = ?
+    `
+    ).run(winnerId, eloDelta, new Date().toISOString(), params.challengeId);
+  });
+
   emitRealtimeEvent('ready:update');
   return listOpenChallenges();
 }
@@ -3717,6 +4204,7 @@ export function awardTechnicalWin(params: {
     penalties2: null,
     adminNote: note,
     instantConfirm: true,
+    isTechnicalForfeit: true,
   });
 }
 

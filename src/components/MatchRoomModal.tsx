@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -11,6 +11,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  MessageSquare,
   Scale,
   Send,
   ShieldAlert,
@@ -18,8 +19,15 @@ import {
   Tv,
   Zap,
 } from 'lucide-react';
+import { useRealtimeEvents } from '@/hooks/useRealtimeEvents';
 import type { ScannedMatchTelemetry } from '@/lib/gemini-ai';
-import type { AiArbiterVerdict, Match, User } from '@/lib/types';
+import type {
+  AiArbiterVerdict,
+  HeadToHeadSummary,
+  Match,
+  MatchMessage,
+  User,
+} from '@/lib/types';
 import { AutoVarDemoModal } from './AutoVarDemoModal';
 import { ClubCrest } from './ClubCrest';
 import { ModalDialog } from './ModalDialog';
@@ -63,6 +71,13 @@ export function MatchRoomModal({
   onClose,
 }: MatchRoomModalProps) {
   const router = useRouter();
+  const [liveMatch, setLiveMatch] = useState<Match | null>(match);
+  const [messages, setMessages] = useState<MatchMessage[]>([]);
+  const [h2h, setH2h] = useState<HeadToHeadSummary | null>(null);
+  const [chatText, setChatText] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const [countdownText, setCountdownText] = useState<string | null>(null);
+
   const [score1, setScore1] = useState<string>('0');
   const [score2, setScore2] = useState<string>('0');
   const [pen1, setPen1] = useState<string>('');
@@ -83,8 +98,28 @@ export function MatchRoomModal({
   const [error, setError] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState<string | null>(null);
 
+  const activeMatch = liveMatch ?? match;
+
+  const fetchRoomDetails = useCallback(async (matchId: string) => {
+    try {
+      const res = await fetch(`/api/matches/${matchId}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.match) setLiveMatch(data.match);
+      if (Array.isArray(data.messages)) setMessages(data.messages);
+      if (data.h2h) setH2h(data.h2h);
+    } catch {
+      // ignore transient network errors
+    }
+  }, []);
+
   useEffect(() => {
-    if (!match) return;
+    setLiveMatch(match);
+    if (!match) {
+      setMessages([]);
+      setH2h(null);
+      return;
+    }
     setScore1(match.score1 !== null ? String(match.score1) : '0');
     setScore2(match.score2 !== null ? String(match.score2) : '0');
     setPen1(match.penalties1 !== null ? String(match.penalties1) : '');
@@ -101,43 +136,74 @@ export function MatchRoomModal({
     setDisputeReason('');
     setShowDisputeForm(false);
     setError(null);
-  }, [match]);
+    void fetchRoomDetails(match.id);
+  }, [match, fetchRoomDetails]);
 
-  if (!match) return null;
+  useRealtimeEvents(
+    (payload) => {
+      if (match && (!payload.matchId || payload.matchId === match.id)) {
+        void fetchRoomDetails(match.id);
+      }
+    },
+    ['match:update', 'bracket:update']
+  );
 
-  const p1 = match.player1;
-  const p2 = match.player2;
+  useEffect(() => {
+    if (activeMatch?.status !== 'PENDING_CONFIRM' || !activeMatch.autoConfirmAt) {
+      setCountdownText(null);
+      return;
+    }
+    const updateTimer = () => {
+      const diffMs = new Date(activeMatch.autoConfirmAt!).getTime() - Date.now();
+      if (diffMs <= 0) {
+        setCountdownText('00:00');
+        return;
+      }
+      const totalSec = Math.floor(diffMs / 1000);
+      const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const secs = String(totalSec % 60).padStart(2, '0');
+      setCountdownText(`${mins}:${secs}`);
+    };
+    updateTimer();
+    const timer = setInterval(updateTimer, 1000);
+    return () => clearInterval(timer);
+  }, [activeMatch?.status, activeMatch?.autoConfirmAt]);
+
+  if (!activeMatch) return null;
+
+  const p1 = activeMatch.player1;
+  const p2 = activeMatch.player2;
   const isAdmin =
     currentUser?.role === 'ADMIN' ||
     currentUser?.role === 'OWNER' ||
     currentUser?.role === 'REFEREE';
   const isParticipant =
     Boolean(currentUser) &&
-    (currentUser?.id === match.player1Id || currentUser?.id === match.player2Id);
+    (currentUser?.id === activeMatch.player1Id || currentUser?.id === activeMatch.player2Id);
   const canEdit = Boolean(p1 && p2) && (isAdmin || isParticipant);
 
   const isPlayoffDraw =
-    match.stage === 'PLAYOFF' &&
-    match.seriesFormat === 'BO1' &&
+    activeMatch.stage === 'PLAYOFF' &&
+    activeMatch.seriesFormat === 'BO1' &&
     score1 !== '' &&
     score2 !== '' &&
     Number(score1) === Number(score2);
 
   const canOpponentConfirm =
-    match.status === 'PENDING_CONFIRM' &&
-    ((isParticipant && currentUser?.id !== match.submittedById) || isAdmin);
+    activeMatch.status === 'PENDING_CONFIRM' &&
+    ((isParticipant && currentUser?.id !== activeMatch.submittedById) || isAdmin);
 
-  const isP1 = Boolean(currentUser && currentUser.id === match.player1Id);
-  const isP2 = Boolean(currentUser && currentUser.id === match.player2Id);
+  const isP1 = Boolean(currentUser && currentUser.id === activeMatch.player1Id);
+  const isP2 = Boolean(currentUser && currentUser.id === activeMatch.player2Id);
   const myCheckedInAt = isP1
-    ? match.p1CheckedInAt
+    ? activeMatch.p1CheckedInAt
     : isP2
-      ? match.p2CheckedInAt
+      ? activeMatch.p2CheckedInAt
       : null;
   const opponent = isP1 ? p2 : isP2 ? p1 : null;
 
   const maxGamesInSeries =
-    match.seriesFormat === 'BO5' ? 5 : match.seriesFormat === 'BO3' ? 3 : 1;
+    activeMatch.seriesFormat === 'BO5' ? 5 : activeMatch.seriesFormat === 'BO3' ? 3 : 1;
 
   function formatCheckInTime(iso?: string | null): string | null {
     if (!iso) return null;
@@ -225,11 +291,11 @@ export function MatchRoomModal({
   }
 
   async function handleCheckIn() {
-    if (!match) return;
+    if (!activeMatch) return;
     setError(null);
     setBusy(true);
     try {
-      const res = await fetch(`/api/matches/${match.id}`, {
+      const res = await fetch(`/api/matches/${activeMatch.id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'check_in' }),
@@ -239,9 +305,35 @@ export function MatchRoomModal({
         setError(data.error || 'Помилка Check-in');
         return;
       }
+      if (data.match) setLiveMatch(data.match);
+      if (Array.isArray(data.messages)) setMessages(data.messages);
       router.refresh();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleSendChat(textOverride?: string, isQuickPing = false) {
+    if (!activeMatch) return;
+    const text = (textOverride ?? chatText).trim();
+    if (!text) return;
+    setChatBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/matches/${activeMatch.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send_message', text, isQuickPing }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Не вдалося надіслати повідомлення');
+        return;
+      }
+      if (Array.isArray(data.messages)) setMessages(data.messages);
+      if (!textOverride) setChatText('');
+    } finally {
+      setChatBusy(false);
     }
   }
 
@@ -317,8 +409,24 @@ export function MatchRoomModal({
         setError(data.error || 'Помилка збереження результату');
         return;
       }
+      if (data.match) setLiveMatch(data.match);
+      if (Array.isArray(data.messages)) setMessages(data.messages);
       router.refresh();
-      onClose();
+
+      const seriesStillActive =
+        data.match &&
+        (data.match.seriesFormat === 'BO3' || data.match.seriesFormat === 'BO5') &&
+        data.match.status === 'SCHEDULED';
+      if (seriesStillActive) {
+        setGameNumber(Math.min(maxGamesInSeries, gameNumber + 1));
+        setScore1('0');
+        setScore2('0');
+        setPen1('');
+        setPen2('');
+        setScannedTelemetry(null);
+      } else {
+        onClose();
+      }
     } finally {
       setBusy(false);
     }
@@ -374,56 +482,59 @@ export function MatchRoomModal({
   }
 
   const stageLabel =
-    match.stage === 'SWISS'
-      ? `Ліга Чемпіонів Swiss • Тур ${match.roundNumber}`
-      : match.stage === 'GROUP'
-        ? `Група ${match.groupName} • Тур ${match.roundNumber}`
-        : match.playoffRound === 'FINAL'
-          ? `ГРАНД-ФІНАЛ (${match.seriesFormat})`
-          : match.playoffRound === 'THIRD'
+    activeMatch.stage === 'SWISS'
+      ? `Ліга Чемпіонів Swiss • Тур ${activeMatch.roundNumber}`
+      : activeMatch.stage === 'GROUP'
+        ? `Група ${activeMatch.groupName} • Тур ${activeMatch.roundNumber}`
+        : activeMatch.playoffRound === 'FINAL'
+          ? `ГРАНД-ФІНАЛ (${activeMatch.seriesFormat})`
+          : activeMatch.playoffRound === 'THIRD'
             ? 'Матч за 3-тє місце'
-            : match.playoffRound === 'SF'
-              ? `1/2 фіналу • Матч #${match.matchOrder}`
-              : match.playoffRound === 'QF'
-                ? `1/4 фіналу • Матч #${match.matchOrder}`
-                : `1/8 фіналу • Матч #${match.matchOrder}`;
+            : activeMatch.playoffRound === 'SF'
+              ? `1/2 фіналу • Матч #${activeMatch.matchOrder}`
+              : activeMatch.playoffRound === 'QF'
+                ? `1/4 фіналу • Матч #${activeMatch.matchOrder}`
+                : `1/8 фіналу • Матч #${activeMatch.matchOrder}`;
 
   const obsOverlayUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/overlay/match/${match.id}`
-      : `/overlay/match/${match.id}`;
+      ? `${window.location.origin}/overlay/match/${activeMatch.id}`
+      : `/overlay/match/${activeMatch.id}`;
 
   return (
     <ModalDialog
       open={Boolean(match)}
       onClose={onClose}
       title={`AI Auto-VAR Кімната • ${stageLabel}`}
-      subtitle="Скануйте фото фінального свистка через Gemini Vision (xG, володіння, рахунок) або копіюйте OBS-оверлей для стріму"
+      subtitle="Тайм 6 хв • Швидкість Normal • Tactical Defending • AI OCR та OBS-оверлей"
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4">
         {/* Top Status + OBS Overlay Copy Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-full bg-white/[0.05] border border-white/[0.12]">
           <div className="flex items-center gap-2 text-xs font-bold">
-            {match.status === 'COMPLETED' && (
+            {activeMatch.status === 'COMPLETED' && (
               <span className="inline-flex items-center gap-1.5 text-emerald-400">
                 <CheckCircle2 className="w-4 h-4" />
                 Офіційно завершено
               </span>
             )}
-            {match.status === 'PENDING_CONFIRM' && (
+            {activeMatch.status === 'PENDING_CONFIRM' && (
               <span className="inline-flex items-center gap-1.5 text-amber-300">
                 <AlertTriangle className="w-4 h-4" />
-                Очікує підтвердження (автозалік через 30 хв)
+                <span>
+                  Очікує підтвердження{' '}
+                  {countdownText ? `(автозалік через ${countdownText})` : '(автозалік 30 хв)'}
+                </span>
               </span>
             )}
-            {match.status === 'DISPUTED' && (
+            {activeMatch.status === 'DISPUTED' && (
               <span className="inline-flex items-center gap-1.5 text-[#FF7A5C]">
                 <ShieldAlert className="w-4 h-4" />
                 Спір VAR — аналіз AI-Арбітра
               </span>
             )}
-            {match.status === 'SCHEDULED' && (
+            {activeMatch.status === 'SCHEDULED' && (
               <span className="text-slate-300">Матч відкритий до гри 1v1</span>
             )}
           </div>
@@ -490,20 +601,20 @@ export function MatchRoomModal({
 
           <div className="sm:col-span-3 flex flex-col items-center justify-center py-1">
             <div className="px-4 py-1.5 rounded-full bg-white/[0.08] border border-white/15 font-display text-2xl sm:text-3xl font-extrabold text-white tabular-nums">
-              {match.score1 !== null ? match.score1 : '—'}{' '}
+              {activeMatch.score1 !== null ? activeMatch.score1 : '—'}{' '}
               <span className="text-slate-400">:</span>{' '}
-              {match.score2 !== null ? match.score2 : '—'}
+              {activeMatch.score2 !== null ? activeMatch.score2 : '—'}
             </div>
-            {match.penalties1 !== null && match.penalties2 !== null && (
+            {activeMatch.penalties1 !== null && activeMatch.penalties2 !== null && (
               <span className="mt-1.5 px-2.5 py-0.5 rounded-full text-[0.65rem] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-400/40">
-                Пенальті: {match.penalties1} : {match.penalties2}
+                Пенальті: {activeMatch.penalties1} : {activeMatch.penalties2}
               </span>
             )}
-            {match.aiVerificationStatus === 'VERIFIED' && (
+            {activeMatch.aiVerificationStatus === 'VERIFIED' && (
               <span className="mt-1.5 px-2.5 py-0.5 rounded-full text-[0.62rem] font-mono font-bold bg-emerald-400/15 text-emerald-300 border border-emerald-400/30 inline-flex items-center gap-1">
                 <Sparkles className="w-2.5 h-2.5" />
                 <span>
-                  AI VAR {Math.round((match.aiConfidence ?? 0.98) * 100)}%
+                  AI VAR {Math.round((activeMatch.aiConfidence ?? 0.98) * 100)}%
                 </span>
               </span>
             )}
@@ -550,14 +661,32 @@ export function MatchRoomModal({
           </div>
         </div>
 
+        {/* Head-to-Head & ELO Probability Strip */}
+        {p1 && p2 && h2h && (
+          <div className="px-4 py-2.5 rounded-2xl bg-[#070B16] border border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+            <span className="text-slate-300">
+              Очні дуелі H2H:{' '}
+              <strong className="text-white">
+                {h2h.p1Wins}В – {h2h.draws}Н – {h2h.p2Wins}П
+              </strong>{' '}
+              <span className="text-slate-400">
+                (м’ячі {h2h.p1Goals}:{h2h.p2Goals})
+              </span>
+            </span>
+            <span className="text-amber-300 font-bold">
+              Прогноз ELO: {h2h.p1WinProbPct}% vs {h2h.p2WinProbPct}%
+            </span>
+          </div>
+        )}
+
         {/* Recorded Series Games & Full AI Telemetry Comparison */}
-        {match.games && match.games.length > 0 && (
+        {activeMatch.games && activeMatch.games.length > 0 && (
           <div className="p-4 rounded-2xl bg-[#070B16] border border-white/10 space-y-3">
             <div className="text-[0.68rem] font-extrabold uppercase tracking-wider text-slate-400">
-              Телеметрія зіграних ігор серії ({match.seriesFormat})
+              Телеметрія зіграних ігор серії ({activeMatch.seriesFormat})
             </div>
             <div className="space-y-2.5">
-              {match.games.map((g) => (
+              {activeMatch.games.map((g) => (
                 <div
                   key={g.id}
                   className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] space-y-2 text-xs font-mono"
@@ -622,7 +751,7 @@ export function MatchRoomModal({
         )}
 
         {/* Check-In & Telegram Direct Coordination (Only for Unfinished Matches!) */}
-        {p1 && p2 && match.status !== 'COMPLETED' && (
+        {p1 && p2 && activeMatch.status !== 'COMPLETED' && (
           <div className="p-4 rounded-[22px] bg-[#090D1A]/80 border border-white/15 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-extrabold text-white inline-flex items-center gap-1.5">
@@ -630,8 +759,8 @@ export function MatchRoomModal({
                 <span>Онлайн Check-In та прямий виклик у Telegram</span>
               </span>
               <span className="text-[0.68rem] text-slate-400">
-                {p1.nickname}: {formatCheckInTime(match.p1CheckedInAt) || '⏳'} •{' '}
-                {p2.nickname}: {formatCheckInTime(match.p2CheckedInAt) || '⏳'}
+                {p1.nickname}: {formatCheckInTime(activeMatch.p1CheckedInAt) || '⏳'} •{' '}
+                {p2.nickname}: {formatCheckInTime(activeMatch.p2CheckedInAt) || '⏳'}
               </span>
             </div>
 
@@ -672,11 +801,95 @@ export function MatchRoomModal({
                 </button>
               )}
             </div>
+
+            {/* Match Room Quick Coordination Chat */}
+            {(canEdit || messages.length > 0) && (
+              <div className="pt-2.5 border-t border-white/10 space-y-2">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5 text-sky-300" />
+                  <span>Чат кімнати матчу (лог для арбітра VAR)</span>
+                </div>
+
+                {messages.length > 0 && (
+                  <div className="max-h-28 overflow-y-auto space-y-1.5 pr-1">
+                    {messages.map((msg) => (
+                      <div
+                        key={msg.id}
+                        className="px-3 py-1.5 rounded-xl bg-black/45 border border-white/10 text-xs flex items-baseline justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <span
+                            className="font-extrabold mr-1.5"
+                            style={{ color: msg.senderAvatarColor }}
+                          >
+                            {msg.senderNickname}:
+                          </span>
+                          <span className="text-slate-200 break-words">
+                            {msg.body}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                          {new Date(msg.createdAt).toLocaleTimeString('uk-UA', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {canEdit && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        '👋 Я біля консолі, готовий грати',
+                        '📩 Кинув інвайт у EA Social',
+                        '⏳ Заходжу в лобі за 2 хвилини',
+                      ].map((ping) => (
+                        <button
+                          key={ping}
+                          type="button"
+                          disabled={chatBusy}
+                          onClick={() => handleSendChat(ping, true)}
+                          className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-[10px] font-bold text-slate-200 transition"
+                        >
+                          {ping}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={chatText}
+                        onChange={(e) => setChatText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleSendChat();
+                          }
+                        }}
+                        placeholder="Написати супернику або арбітру..."
+                        className="flex-1 px-3 py-1.5 rounded-full bg-[#070B14] border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400"
+                      />
+                      <button
+                        type="button"
+                        disabled={chatBusy || !chatText.trim()}
+                        onClick={() => handleSendChat()}
+                        className="px-3.5 py-1.5 rounded-full bg-sky-400 text-[#041019] text-xs font-extrabold disabled:opacity-45"
+                      >
+                        Надіслати
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         {/* AI Arbiter Verdict Card (Gemini 4 Argon) */}
-        {(match.status === 'DISPUTED' || aiVerdict) && (
+        {(activeMatch.status === 'DISPUTED' || aiVerdict) && (
           <div className="p-4 rounded-[22px] bg-gradient-to-br from-[#191326] to-[#0B1020] border border-amber-400/40 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1.5">
@@ -696,9 +909,9 @@ export function MatchRoomModal({
                     : '🤖 Згенерувати вердикт AI'}
               </button>
             </div>
-            {match.disputeReason && (
+            {activeMatch.disputeReason && (
               <div className="text-xs text-rose-200/90">
-                <strong>Скарга гравця:</strong> «{match.disputeReason}»
+                <strong>Скарга гравця:</strong> «{activeMatch.disputeReason}»
               </div>
             )}
             {aiVerdict && (
@@ -721,12 +934,12 @@ export function MatchRoomModal({
         )}
 
         {/* 1-Click Confirm Banner for Opponent or Referee */}
-        {(canOpponentConfirm || (isAdmin && match.status === 'DISPUTED')) && (
+        {(canOpponentConfirm || (isAdmin && activeMatch.status === 'DISPUTED')) && (
           <div className="p-4 rounded-[22px] bg-emerald-400/15 border border-emerald-400/35 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-xs text-slate-100">
               Підтвердити поданий рахунок{' '}
               <strong className="font-mono text-sm text-white">
-                {match.score1} : {match.score2}
+                {activeMatch.score1} : {activeMatch.score2}
               </strong>
               ?
             </div>
@@ -736,13 +949,13 @@ export function MatchRoomModal({
               onClick={handleConfirm}
               className="px-5 py-2.5 rounded-full text-xs font-extrabold bg-emerald-400 text-[#050811] hover:brightness-110 shrink-0"
             >
-              ✅ Підтвердити {match.score1}:{match.score2}
+              ✅ Підтвердити {activeMatch.score1}:{activeMatch.score2}
             </button>
           </div>
         )}
 
         {/* AI Auto-VAR Photo Scanner + Score Form */}
-        {canEdit && (match.status !== 'COMPLETED' || isAdmin) && (
+        {canEdit && (activeMatch.status !== 'COMPLETED' || isAdmin) && (
           <form
             onSubmit={handleSubmitScore}
             className="space-y-4 pt-3 border-t border-white/[0.08]"
@@ -803,7 +1016,7 @@ export function MatchRoomModal({
             {maxGamesInSeries > 1 && (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-300">
-                  Номер гри у серії ({match.seriesFormat}):
+                  Номер гри у серії ({activeMatch.seriesFormat}):
                 </span>
                 <div className="flex items-center gap-1.5">
                   {Array.from({ length: maxGamesInSeries }, (_, i) => i + 1).map(
@@ -932,7 +1145,7 @@ export function MatchRoomModal({
                     : 'Відправити результат матчу'}
               </button>
 
-              {!isAdmin && match.status !== 'DISPUTED' && (
+              {!isAdmin && activeMatch.status !== 'DISPUTED' && (
                 <button
                   type="button"
                   onClick={() => setShowDisputeForm((v) => !v)}

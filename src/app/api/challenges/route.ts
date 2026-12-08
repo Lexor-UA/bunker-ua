@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/session';
-import { isPrivilegedRole } from '@/lib/session';
+import { getCurrentUser, isPrivilegedRole } from '@/lib/session';
 import {
   acceptOpenChallenge,
   cancelOpenChallenge,
+  confirmChallengeScore,
   createOpenChallenge,
   listOpenChallenges,
+  submitChallengeScore,
 } from '@/lib/tournament-engine';
 import type { GameMode, PlatformType } from '@/lib/types';
 
@@ -36,6 +37,11 @@ export async function POST(req: Request) {
       const gameMode = (body.gameMode === 'KICKOFF_CLUB_DRAFT'
         ? 'KICKOFF_CLUB_DRAFT'
         : 'ULTIMATE_TEAM') as GameMode;
+      const seriesFormat = body.seriesFormat === 'BO3' ? 'BO3' : 'BO1';
+      const isRanked = body.isRanked !== undefined ? Boolean(body.isRanked) : true;
+      const targetOpponentId = body.targetOpponentId
+        ? String(body.targetOpponentId)
+        : null;
 
       const challenges = createOpenChallenge({
         userId: user.id,
@@ -44,6 +50,9 @@ export async function POST(req: Request) {
         eloMin: body.eloMin !== undefined ? Number(body.eloMin) : undefined,
         eloMax: body.eloMax !== undefined ? Number(body.eloMax) : undefined,
         note: body.note ? String(body.note) : undefined,
+        isRanked,
+        seriesFormat,
+        targetOpponentId,
       });
       return NextResponse.json({ ok: true, challenges });
     }
@@ -54,6 +63,33 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Не вказано ID виклику.' }, { status: 400 });
       }
       const challenges = acceptOpenChallenge({ challengeId, userId: user.id });
+      return NextResponse.json({ ok: true, challenges });
+    }
+
+    if (action === 'submit_score') {
+      const challengeId = String(body.challengeId || '');
+      if (!challengeId) {
+        return NextResponse.json({ error: 'Не вказано ID дуелі.' }, { status: 400 });
+      }
+      const challenges = submitChallengeScore({
+        challengeId,
+        actor: user,
+        score1: Number(body.score1),
+        score2: Number(body.score2),
+        proofImageUrl: body.proofImageUrl ? String(body.proofImageUrl) : null,
+      });
+      return NextResponse.json({ ok: true, challenges });
+    }
+
+    if (action === 'confirm_score') {
+      const challengeId = String(body.challengeId || '');
+      if (!challengeId) {
+        return NextResponse.json({ error: 'Не вказано ID дуелі.' }, { status: 400 });
+      }
+      const challenges = confirmChallengeScore({
+        challengeId,
+        actor: user,
+      });
       return NextResponse.json({ ok: true, challenges });
     }
 

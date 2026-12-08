@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Search, Sparkles } from 'lucide-react';
+import { CheckCircle2, Search, Shuffle, Sparkles } from 'lucide-react';
 import type { Participant } from '@/lib/types';
 import { ModalDialog } from './ModalDialog';
 
@@ -46,7 +46,22 @@ export function CapsuleGridPickerModal({
     return map;
   }, [participants, maxSlots]);
 
-  const freeCount = Math.max(0, maxSlots - bySlot.size);
+  const freeSlots = useMemo(() => {
+    const out: number[] = [];
+    for (let s = 1; s <= maxSlots; s++) {
+      if (!bySlot.has(s)) out.push(s);
+    }
+    return out;
+  }, [maxSlots, bySlot]);
+
+  const freeCount = freeSlots.length;
+
+  function handleRandomFreeSlot() {
+    if (freeSlots.length === 0) return;
+    const pick = freeSlots[Math.floor(Math.random() * freeSlots.length)];
+    onSelectSlot(pick);
+    onClose();
+  }
 
   const slots = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -100,6 +115,16 @@ export function CapsuleGridPickerModal({
                 {lbl}
               </button>
             ))}
+            {freeCount > 0 && (
+              <button
+                type="button"
+                onClick={handleRandomFreeSlot}
+                className="px-3 py-1.5 rounded-full text-xs font-extrabold bg-gradient-to-r from-[#FDE68A] to-[#F5C451] text-[#05070E] hover:brightness-110 inline-flex items-center gap-1.5 transition"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                <span>Випадкова вільна</span>
+              </button>
+            )}
           </div>
 
           <div className="relative">

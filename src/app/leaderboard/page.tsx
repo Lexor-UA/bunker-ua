@@ -1,7 +1,11 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, Trophy } from 'lucide-react';
-import { getLeaderboard, getPickemData } from '@/lib/tournament-engine';
+import {
+  getLeaderboard,
+  getPickemData,
+  listTournaments,
+} from '@/lib/tournament-engine';
 import { BUNKER_MEDIA } from '@/lib/visual-assets';
 import { LeaderboardClient } from '@/components/LeaderboardClient';
 import { ProPlayerCard } from '@/components/ProPlayerCard';
@@ -12,7 +16,19 @@ export const dynamic = 'force-dynamic';
 export default function LeaderboardPage() {
   const players = getLeaderboard();
   const top3 = players.slice(0, 3);
-  const { leaderboard: pickemLeaders } = getPickemData('trn_oct_2026', null);
+  const tournaments = listTournaments();
+  const liveOrLatestCup =
+    tournaments.find((t) => t.status === 'PLAYOFF') ??
+    tournaments.find((t) => t.status === 'GROUP_STAGE') ??
+    tournaments[0] ??
+    null;
+  const openCup =
+    tournaments.find((t) => t.status === 'REGISTRATION' && t.cupType === 'MONTHLY') ??
+    tournaments.find((t) => t.status === 'REGISTRATION') ??
+    liveOrLatestCup;
+  const { leaderboard: pickemLeaders } = liveOrLatestCup
+    ? getPickemData(liveOrLatestCup.id, null)
+    : { leaderboard: [] };
 
   return (
     <div className="max-w-[1520px] mx-auto px-4 sm:px-8 lg:px-12 pt-8 sm:pt-10 space-y-12 pb-12">
@@ -45,11 +61,11 @@ export default function LeaderboardPage() {
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <Link
-              href="/tournaments/november-cup-2026"
+              href={openCup ? `/tournaments/${openCup.slug}` : '/tournaments'}
               className="px-6 py-3.5 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F5C451] to-[#D97706] text-[#040814] hover:brightness-110 text-xs sm:text-sm font-black inline-flex items-center gap-2 transition-all shadow-[0_12px_28px_rgba(245,196,81,0.35)]"
             >
               <Trophy className="w-4 h-4" />
-              <span>Зайняти капсулу в Турнірі #2</span>
+              <span>Зайняти капсулу в турнірі</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

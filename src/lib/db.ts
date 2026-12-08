@@ -358,6 +358,63 @@ function initSchemaV2(db: SqliteDatabase) {
       "INSERT INTO schema_migrations (version, applied_at) VALUES ('v3_audit_fixes_and_challenges_2026_12', ?)"
     ).run(nowIso);
   }
+
+  const v4Applied = db
+    .prepare("SELECT version FROM schema_migrations WHERE version = 'v4_pure_1v1_duels_and_match_chat'")
+    .get();
+  if (!v4Applied) {
+    const nowIso = new Date().toISOString();
+    const existingCols = new Set(
+      db
+        .prepare('PRAGMA table_info(open_challenges)')
+        .all()
+        .map((c) => String(c.name))
+    );
+
+    const alterCols: Array<[string, string]> = [
+      ['is_ranked', 'INTEGER NOT NULL DEFAULT 1'],
+      ['series_format', "TEXT NOT NULL DEFAULT 'BO1'"],
+      ['target_opponent_id', 'TEXT'],
+      ['score1', 'INTEGER'],
+      ['score2', 'INTEGER'],
+      ['submitted_by_id', 'TEXT'],
+      ['winner_id', 'TEXT'],
+      ['proof_image_url', 'TEXT'],
+      ['elo_delta', 'INTEGER'],
+      ['completed_at', 'TEXT'],
+    ];
+    for (const [colName, colDef] of alterCols) {
+      if (!existingCols.has(colName)) {
+        db.exec(`ALTER TABLE open_challenges ADD COLUMN ${colName} ${colDef}`);
+      }
+    }
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS match_messages (
+        id TEXT PRIMARY KEY,
+        match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        body TEXT NOT NULL,
+        is_quick_ping INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_match_messages_match ON match_messages(match_id, created_at);
+    `);
+
+    db.prepare(
+      "UPDATE open_challenges SET is_ranked = 1, series_format = 'BO3' WHERE id = 'chl_seed_1'"
+    ).run();
+    db.prepare(
+      "UPDATE open_challenges SET is_ranked = 1, series_format = 'BO1' WHERE id = 'chl_seed_2'"
+    ).run();
+    db.prepare(
+      "UPDATE open_challenges SET is_ranked = 0, series_format = 'BO1' WHERE id = 'chl_seed_3'"
+    ).run();
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, applied_at) VALUES ('v4_pure_1v1_duels_and_match_chat', ?)"
+    ).run(nowIso);
+  }
 }
 
 export function getDb(): SqliteDatabase {
